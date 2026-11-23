@@ -1,0 +1,849 @@
+(() => {
+  'use strict';
+
+  /* ================= palette & helpers ================= */
+
+  const PALETTE = [
+    '#F25F5C', // red
+    '#FF8C42', // orange
+    '#F6BE2C', // yellow
+    '#8CC63F', // lime
+    '#3BB273', // green
+    '#2EC4B6', // teal
+    '#4D9DE0', // blue
+    '#7768AE', // violet
+    '#E15A97', // pink
+    '#C08552', // clay
+  ];
+
+  const KEY = 'ballpit.v1';
+  const $ = (s) => document.querySelector(s);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+
+  const dayKey = (d = new Date()) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const shift = (k, n) => {
+    const [y, m, d] = k.split('-').map(Number);
+    return dayKey(new Date(y, m - 1, d + n));
+  };
+
+  const easeOutBack = (t) => {
+    const c1 = 1.70158, c3 = c1 + 1;
+    return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+  };
+  const easeInCubic = (t) => t * t * t;
+
+  // softer version of a palette colour for the balls: less saturation, slightly lighter
+  const mutedCache = new Map();
+  function mute(hex) {
+    if (mutedCache.has(hex)) return mutedCache.get(hex);
+    const n = parseInt(hex.slice(1), 16);
+    let r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+    let h = 0, s = 0, l = (mx + mn) / 2;
+    if (mx !== mn) {
+      const d = mx - mn;
+      s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+      h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+      h *= 60;
+    }
+    s *= 0.55;
+    l = l * 0.85 + 0.62 * 0.15;
+    const out = `hsl(${h.toFixed(1)} ${(s * 100).toFixed(1)}% ${(l * 100).toFixed(1)}%)`;
+    mutedCache.set(hex, out);
+    return out;
+  }
+
+  /* ================= state ================= */
+
+  function load() {
+    try {
+      const s = JSON.parse(localStorage.getItem(KEY));
+      if (s && Array.isArray(s.habits)) return { habits: s.habits, balls: Array.isArray(s.balls) ? s.balls : [], updatedAt: s.updatedAt || 0 };
+    } catch (e) { /* ignore */ }
+    return { habits: [], balls: [], updatedAt: 0 };
+  }
+
+  const state = load();
+  const habitById = (id) => state.habits.find((h) => h.id === id);
+
+  function save() {
+    const pitW = W.R - W.L || 1;
+    const live = balls
+      .filter((b) => !b.dying)
+      .map((b) => ({ id: b.id, h: b.h, d: b.d, s: b.s, fx: (b.x - W.L) / pitW, fy: W.floor - b.y }));
+    // balls waiting to be dropped are persisted too, so a reload never loses them
+    const pending = queue.map((q) => ({ id: uid(), h: q.h, d: q.d, s: q.s, fx: Math.random(), fy: W.floor + 60 }));
+    state.balls = live.concat(pending);
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* storage full / blocked */ }
+  }
+
+  // a real change (not just balls moving): bump the timestamp and tell listeners (cloud sync)
+  const changeListeners = [];
+  function touch() {
+    state.updatedAt = Date.now();
+    save();
+    for (const fn of changeListeners) { try { fn(); } catch (e) { console.error(e); } }
+  }
+
+  function pickColor() {
+    const used = state.habits.map((h) => h.color);
+    const free = PALETTE.find((c) => !used.includes(c));
+    if (free) return free;
+    const counts = PALETTE.map((c) => used.filter((u) => u === c).length);
+    return PALETTE[counts.indexOf(Math.min(...counts))];
+  }
+
+  /* ================= canvas & world ================= */
+
+  const canvas = $('#pit');
+  const ctx = canvas.getContext('2d');
+  const side = $('#side');
+  let dpr = 1;
+  const W = { L: 0, R: 0, floor: 0, desktop: true };
+
+  function layout() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(innerWidth * dpr);
+    canvas.height = Math.round(innerHeight * dpr);
+    W.desktop = innerWidth >= 720;
+    W.L = W.desktop ? side.getBoundingClientRect().right : 0;
+    W.R = innerWidth;
+    W.floor = innerHeight;
+  }
+
+  /* ================= physics ================= */
+
+  const H = 1 / 480;          // fixed substep
+  const GRAV = 2300;
+  const DAMP = 0.99965;
+  const REST = 0.42;          // wall/floor restitution
+  const FRICTION = 0.985;
+
+  let balls = [];
+  let R = 18;                 // global base radius (shrinks as the pit fills)
+  const queue = [];           // balls waiting to spawn
+  const effects = [];         // spawn rings
+  const impacts = [];
+  const pointer = { x: -9999, y: -9999, on: false };
+  const grid = new Map();
+
+  const radius = (b) => {
+    let k = b.grow < 1 ? easeOutBack(b.grow) : 1;
+    if (b.dying) k *= 1 - easeInCubic(b.die);
+    return Math.max(0.01, R * b.s * k);
+  };
+
+  function targetR() {
+    const n = Math.max(1, balls.filter((b) => !b.dying).length + queue.length);
+    const area = Math.max(1, (W.R - W.L) * W.floor);
+    const maxR = clamp((W.R - W.L) / 34, 11, 24);
+    return clamp(Math.sqrt((0.5 * area) / (n * Math.PI * 1.04)), 4, maxR);
+  }
+
+  function step() {
+    const g = GRAV * H * H;
+    const vmax = 3200 * H;
+
+    for (const b of balls) {
+      let vx = (b.x - b.px) * DAMP;
+      let vy = (b.y - b.py) * DAMP;
+      const v = Math.hypot(vx, vy);
+      if (v > vmax) { vx *= vmax / v; vy *= vmax / v; }
+      b.sp = v / H;
+      b.px = b.x; b.py = b.y;
+      b.x += vx; b.y += vy + g;
+    }
+
+    // gentle cursor push
+    if (pointer.on && pointer.x > W.L) {
+      const pr = 70;
+      for (const b of balls) {
+        const dx = b.x - pointer.x, dy = b.y - pointer.y;
+        const d = Math.hypot(dx, dy), lim = pr + radius(b);
+        if (d < lim && d > 0.01) {
+          const f = ((lim - d) / lim) * 0.9;
+          b.x += (dx / d) * f; b.y += (dy / d) * f;
+        }
+      }
+    }
+
+    collide();
+    bounds();
+
+    for (const im of impacts) ripple(im);
+    impacts.length = 0;
+  }
+
+  function collide() {
+    const cs = Math.max(8, R * 2.6);
+    grid.clear();
+    for (let i = 0; i < balls.length; i++) {
+      const b = balls[i];
+      const k = Math.floor(b.x / cs) * 73856093 ^ Math.floor(b.y / cs) * 19349663;
+      let a = grid.get(k);
+      if (!a) grid.set(k, (a = []));
+      a.push(i);
+    }
+    for (let i = 0; i < balls.length; i++) {
+      const b = balls[i];
+      const rb = radius(b);
+      const cx = Math.floor(b.x / cs), cy = Math.floor(b.y / cs);
+      for (let ox = -1; ox <= 1; ox++) {
+        for (let oy = -1; oy <= 1; oy++) {
+          const a = grid.get((cx + ox) * 73856093 ^ (cy + oy) * 19349663);
+          if (!a) continue;
+          for (const j of a) {
+            if (j <= i) continue;
+            const o = balls[j];
+            const ro = radius(o);
+            const dx = o.x - b.x, dy = o.y - b.y;
+            const rr = rb + ro, d2 = dx * dx + dy * dy;
+            if (d2 >= rr * rr || d2 < 1e-8) continue;
+            const d = Math.sqrt(d2);
+            const ov = ((rr - d) / d) * 0.8;
+            const mb = rb * rb, mo = ro * ro, tot = mb + mo;
+            const cb = (ov * mo) / tot, co = (ov * mb) / tot;
+            b.x -= dx * cb; b.y -= dy * cb;
+            o.x += dx * co; o.y += dy * co;
+            if (b.fresh) land(b);
+            if (o.fresh) land(o);
+          }
+        }
+      }
+    }
+  }
+
+  function bounds() {
+    for (const b of balls) {
+      const r = radius(b);
+      const vx = b.x - b.px, vy = b.y - b.py;
+      if (b.x < W.L + r) { b.x = W.L + r; b.px = b.x + vx * REST; }
+      else if (b.x > W.R - r) { b.x = W.R - r; b.px = b.x + vx * REST; }
+      if (b.y > W.floor - r) {
+        if (b.fresh) land(b);
+        b.y = W.floor - r;
+        b.py = b.y + vy * REST;
+        b.px = b.x - vx * FRICTION;
+      }
+      if (b.y < -3000) { b.y = -3000; b.py = b.y; }
+    }
+  }
+
+  function land(b) {
+    b.fresh = false;
+    if (b.sp > 160) impacts.push({ x: b.x, y: b.y, sp: b.sp, src: b });
+  }
+
+  // a landing ball nudges its neighbours, so the pit hops a little
+  function ripple({ x, y, sp, src }) {
+    const k = Math.min(1, sp / 1100);
+    const reach = R * 9;
+    for (const o of balls) {
+      if (o === src) continue;
+      const dx = o.x - x, dy = o.y - y;
+      const d = Math.hypot(dx, dy);
+      if (d > reach || d < 0.01) continue;
+      const f = Math.pow(1 - d / reach, 1.4) * 520 * k;
+      const dvx = (dx / d) * f * 0.55;
+      const dvy = ((dy / d) * 0.25 - 0.85) * f;
+      o.px -= dvx * H; o.py -= dvy * H;
+    }
+  }
+
+  // a wave of hops across the whole pit, left to right
+  function wave() {
+    const now = performance.now(), pitW = W.R - W.L || 1;
+    for (const b of balls) b.kickAt = now + ((b.x - W.L) / pitW) * 420 + Math.random() * 60;
+  }
+
+  /* ================= spawning ================= */
+
+  function makeBall(h, d, s, x, y, vx = 0, vy = 0) {
+    const habit = habitById(h);
+    return {
+      id: uid(), h, d, s, c: habit ? mute(habit.color) : '#999',
+      x, y, px: x - vx * H, py: y - vy * H,
+      grow: 0, dying: false, die: 0, fresh: true, sp: 0, kickAt: 0,
+    };
+  }
+
+  function enqueue(h, d, delay = 0) {
+    queue.push({ h, d, s: 0.86 + Math.random() * 0.28, at: performance.now() + delay });
+  }
+
+  function processQueue(now) {
+    for (let i = queue.length - 1; i >= 0; i--) {
+      if (queue[i].at > now) continue;
+      const q = queue.splice(i, 1)[0];
+      if (habitById(q.h)) spawn(q);
+    }
+  }
+
+  function spawn(q) {
+    const row = rows.get(q.h);
+    const r = R * q.s;
+    let x, y, vx, vy;
+    if (row) {
+      const rc = row.label.getBoundingClientRect();
+      if (W.desktop) {
+        x = W.L + r + 1;
+        y = rc.top + rc.height / 2;
+        vx = 420 + Math.random() * 260;
+        vy = -(240 + Math.random() * 200);
+      } else {
+        x = clamp(rc.left + Math.min(rc.width, 160) / 2 + 40, W.L + r, W.R - r);
+        y = rc.bottom + r;
+        vx = 120 + Math.random() * 220;
+        vy = -(120 + Math.random() * 120);
+      }
+    } else {
+      x = W.L + r + Math.random() * (W.R - W.L - 2 * r);
+      y = -r * 2; vx = 0; vy = 0;
+    }
+    const b = makeBall(q.h, q.d, q.s, x, y, vx, vy);
+    balls.push(b);
+    effects.push({ x, y, c: b.c, t: 0, r0: r });
+    if (row) {
+      row.el.classList.remove('pop');
+      void row.el.offsetWidth;
+      row.el.classList.add('pop');
+    }
+    saveSoon();
+  }
+
+  function removeBall(h, d) {
+    for (let i = balls.length - 1; i >= 0; i--) {
+      const b = balls[i];
+      if (b.h === h && b.d === d && !b.dying) { b.dying = true; return; }
+    }
+    const qi = queue.findIndex((q) => q.h === h && q.d === d);
+    if (qi >= 0) queue.splice(qi, 1);
+  }
+
+  function restoreBalls() {
+    const pitW = W.R - W.L;
+    for (const s of state.balls) {
+      const habit = habitById(s.h);
+      if (!habit) continue;
+      const x = clamp(W.L + (s.fx ?? Math.random()) * pitW, W.L, W.R);
+      const y = W.floor - (s.fy ?? 0);
+      const b = makeBall(s.h, s.d, s.s || 1, x, y);
+      b.id = s.id || b.id;
+      b.grow = 1; b.fresh = false;
+      balls.push(b);
+    }
+  }
+
+  const hasBall = (h, d) =>
+    balls.some((b) => b.h === h && b.d === d && !b.dying) || queue.some((q) => q.h === h && q.d === d);
+
+  // quit habits: every fully completed day without a tap earns a ball
+  function settle() {
+    const t = dayKey();
+    let delay = 500, added = 0;
+    for (const h of state.habits) {
+      if (h.type !== 'quit') continue;
+      let d = shift(h.settled || shift(h.created, -1), 1);
+      let guard = 0;
+      while (d < t && guard++ < 1000) {
+        if (!h.slips[d] && !hasBall(h.id, d)) { enqueue(h.id, d, delay); delay += 160; added++; }
+        h.settled = d;
+        d = shift(d, 1);
+      }
+    }
+    if (added) touch(); else save();
+  }
+
+  /* ================= loop ================= */
+
+  let last = performance.now(), acc = 0;
+
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+
+    processQueue(now);
+    R += (targetR() - R) * Math.min(1, dt * 2.5);
+
+    for (const b of balls) {
+      if (b.grow < 1) b.grow = Math.min(1, b.grow + dt / 0.38);
+      if (b.dying) b.die = Math.min(1, b.die + dt / 0.4);
+      if (b.kickAt && now >= b.kickAt) {
+        b.kickAt = 0;
+        b.py += (220 + Math.random() * 240) * H;
+        b.px += (Math.random() - 0.5) * 80 * H;
+      }
+    }
+    balls = balls.filter((b) => !(b.dying && b.die >= 1));
+
+    acc += dt;
+    let n = 0;
+    while (acc >= H && n < 40) { step(); acc -= H; n++; }
+    if (n >= 40) acc = 0;
+
+    for (const e of effects) e.t += dt / 0.6;
+    for (let i = effects.length - 1; i >= 0; i--) if (effects[i].t >= 1) effects.splice(i, 1);
+
+    draw();
+    requestAnimationFrame(frame);
+  }
+
+  function draw() {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, innerWidth, innerHeight);
+
+    for (const e of effects) {
+      const k = 1 - Math.pow(1 - e.t, 3);
+      ctx.globalAlpha = (1 - e.t) * 0.55;
+      ctx.strokeStyle = e.c;
+      ctx.lineWidth = 2 * (1 - e.t) + 0.5;
+      ctx.beginPath();
+      ctx.arc(e.x, e.y, e.r0 + k * 26, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
+    for (const b of balls) {
+      const r = radius(b);
+      if (r < 0.3) continue;
+      ctx.globalAlpha = b.dying ? 1 - b.die * 0.6 : 1;
+      ctx.fillStyle = b.c;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /* ================= habit list UI ================= */
+
+  const list = $('#list');
+  const rows = new Map();
+
+  function streakKeep(h, t) {
+    let d = h.done[t] ? t : shift(t, -1), c = 0;
+    while (h.done[d] && c < 5000) { c++; d = shift(d, -1); }
+    return c;
+  }
+  function cleanQuit(h, t) {
+    let d = t, c = 0;
+    while (d >= h.created && !h.slips[d] && c < 5000) { c++; d = shift(d, -1); }
+    return c;
+  }
+
+  function metaText(h, t) {
+    if (h.type === 'keep') {
+      const s = streakKeep(h, t);
+      if (h.done[t]) return s > 1 ? `${s} day streak` : 'done today';
+      return s > 0 ? `${s} day streak · tap to continue` : 'tap when done';
+    }
+    if (h.slips[t]) return 'slipped today · tap to undo';
+    const c = cleanQuit(h, t);
+    return `${c} day${c === 1 ? '' : 's'} clean`;
+  }
+
+  function makeRow(h) {
+    const el = document.createElement('div');
+    el.className = 'habit';
+    el.style.setProperty('--c', h.color);
+
+    const name = document.createElement('button');
+    name.type = 'button';
+    name.className = 'name';
+    const label = document.createElement('span');
+    label.textContent = h.name;
+    name.appendChild(label);
+
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    meta.innerHTML = '<i class="dot"></i><span class="type"></span><span class="txt"></span>';
+    meta.querySelector('.type').textContent = h.type;
+
+    const acts = document.createElement('div');
+    acts.className = 'acts';
+    const calBtn = document.createElement('button');
+    calBtn.type = 'button';
+    calBtn.className = 'calbtn';
+    calBtn.title = 'Calendar';
+    calBtn.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><g fill="currentColor"><rect x="1" y="1" width="4" height="4" rx="1"/><rect x="6" y="1" width="4" height="4" rx="1"/><rect x="11" y="1" width="4" height="4" rx="1" opacity=".4"/><rect x="1" y="6" width="4" height="4" rx="1" opacity=".4"/><rect x="6" y="6" width="4" height="4" rx="1"/><rect x="11" y="6" width="4" height="4" rx="1"/><rect x="1" y="11" width="4" height="4" rx="1"/><rect x="6" y="11" width="4" height="4" rx="1" opacity=".4"/><rect x="11" y="11" width="4" height="4" rx="1"/></g></svg>';
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'del';
+    del.textContent = '✕';
+    del.title = 'Delete habit';
+    acts.append(calBtn, del);
+
+    el.append(name, meta, acts);
+
+    name.addEventListener('click', () => toggle(h.id));
+    calBtn.addEventListener('click', () => openCalendar(h.id));
+    let timer = 0;
+    del.addEventListener('click', () => {
+      if (el.classList.contains('confirm')) { clearTimeout(timer); deleteHabit(h.id); return; }
+      el.classList.add('confirm');
+      del.textContent = 'delete?';
+      timer = setTimeout(() => { el.classList.remove('confirm'); del.textContent = '✕'; }, 2600);
+    });
+
+    return { el, name, label, txt: meta.querySelector('.txt') };
+  }
+
+  function syncRows() {
+    const t = dayKey();
+    for (const h of state.habits) {
+      let r = rows.get(h.id);
+      if (!r) { r = makeRow(h); rows.set(h.id, r); list.appendChild(r.el); }
+      const filled = h.type === 'keep' ? !!h.done[t] : !h.slips[t];
+      r.el.classList.toggle('filled', filled);
+      r.txt.textContent = metaText(h, t);
+    }
+    for (const [id, r] of rows) {
+      if (habitById(id)) continue;
+      rows.delete(id);
+      r.el.classList.add('out');
+      setTimeout(() => r.el.remove(), 400);
+    }
+    $('#empty').hidden = state.habits.length > 0;
+  }
+
+  function toggle(id) {
+    const h = habitById(id);
+    if (!h) return;
+    const t = dayKey();
+    if (h.type === 'keep') {
+      if (h.done[t]) { delete h.done[t]; removeBall(h.id, t); }
+      else { h.done[t] = true; enqueue(h.id, t, 120); }
+    } else {
+      if (h.slips[t]) delete h.slips[t];
+      else h.slips[t] = true;
+    }
+    syncRows();
+    refreshCal();
+    touch();
+  }
+
+  function addHabit(name, type) {
+    const t = dayKey();
+    const h = {
+      id: uid(), name, type, color: pickColor(), created: t,
+      done: {}, slips: {}, settled: type === 'quit' ? shift(t, -1) : null,
+    };
+    state.habits.push(h);
+    syncRows();
+    wave();
+    touch();
+  }
+
+  function deleteHabit(id) {
+    state.habits = state.habits.filter((h) => h.id !== id);
+    for (const b of balls) if (b.h === id) b.dying = true;
+    for (let i = queue.length - 1; i >= 0; i--) if (queue[i].h === id) queue.splice(i, 1);
+    if (calHabit === id) closeCalendar();
+    syncRows();
+    touch();
+  }
+
+  // swap in a whole new dataset (file import or cloud sync) without reloading
+  function replaceAll(obj) {
+    if (!obj || !Array.isArray(obj.habits)) throw new Error('Not ballpit data');
+    closeCalendar(true);
+    state.habits = obj.habits;
+    state.balls = Array.isArray(obj.balls) ? obj.balls : [];
+    state.updatedAt = obj.updatedAt || Date.now();
+    balls = [];
+    queue.length = 0;
+    for (const r of rows.values()) r.el.remove();
+    rows.clear();
+    syncRows();
+    restoreBalls();
+    R = targetR();
+    settle();
+    save();
+  }
+
+  /* ================= calendar ================= */
+
+  const cal = $('#cal'), calGrid = $('#calGrid');
+  let calHabit = null, calYear = 0;
+
+  function dayState(h, d, t) {
+    if (d > t) return 'future';
+    if (h.type === 'keep') return h.done[d] ? 'on' : 'off';
+    if (d < h.created) return 'pre';
+    return h.slips[d] ? 'off' : 'on';
+  }
+
+  function bestStreak(h, t) {
+    let best = 0, run = 0;
+    if (h.type === 'keep') {
+      let prev = null;
+      for (const d of Object.keys(h.done).sort()) {
+        run = prev && shift(prev, 1) === d ? run + 1 : 1;
+        best = Math.max(best, run);
+        prev = d;
+      }
+      return best;
+    }
+    for (let d = h.created, g = 0; d <= t && g < 20000; d = shift(d, 1), g++) {
+      run = h.slips[d] ? 0 : run + 1;
+      best = Math.max(best, run);
+    }
+    return best;
+  }
+
+  function openCalendar(id) {
+    calHabit = id;
+    calYear = new Date().getFullYear();
+    cal.hidden = false;
+    buildCal();
+    requestAnimationFrame(() => requestAnimationFrame(() => cal.classList.add('open')));
+  }
+
+  function closeCalendar(instant) {
+    if (cal.hidden) return;
+    calHabit = null;
+    cal.classList.remove('open');
+    if (instant === true) { cal.hidden = true; return; }
+    setTimeout(() => { if (!calHabit) cal.hidden = true; }, 280);
+  }
+
+  function buildCal() {
+    const h = habitById(calHabit);
+    if (!h) return closeCalendar();
+    cal.style.setProperty('--c', h.color);
+    $('#calTitle').textContent = h.name;
+    $('#calYear').textContent = calYear;
+    $('#calNext').disabled = calYear >= new Date().getFullYear();
+
+    calGrid.textContent = '';
+    const months = $('#calMonths');
+    months.textContent = '';
+    const offset = (new Date(calYear, 0, 1).getDay() + 6) % 7; // weeks start on Monday
+    for (let i = 0; i < offset; i++) {
+      const e = document.createElement('i');
+      e.className = 'c empty';
+      calGrid.appendChild(e);
+    }
+    const d = new Date(calYear, 0, 1);
+    for (let n = 0; d.getFullYear() === calYear; n++, d.setDate(d.getDate() + 1)) {
+      const e = document.createElement('button');
+      e.type = 'button';
+      e.dataset.d = dayKey(d);
+      e.title = d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+      calGrid.appendChild(e);
+      if (d.getDate() === 1) {
+        const m = document.createElement('span');
+        m.textContent = d.toLocaleDateString(undefined, { month: 'short' });
+        m.style.setProperty('--col', Math.floor((offset + n) / 7));
+        months.appendChild(m);
+      }
+    }
+    refreshCal();
+  }
+
+  function refreshCal() {
+    const h = habitById(calHabit);
+    if (!h || cal.hidden) return;
+    const t = dayKey();
+    let count = 0;
+    for (const e of calGrid.querySelectorAll('button')) {
+      const st = dayState(h, e.dataset.d, t);
+      if (st === 'on') count++;
+      e.className = `c ${st}${e.dataset.d === t ? ' today' : ''}`;
+      e.disabled = st === 'future';
+    }
+    const cur = h.type === 'keep' ? streakKeep(h, t) : cleanQuit(h, t);
+    const noun = h.type === 'keep' ? 'done' : 'clean';
+    $('#calStats').textContent =
+      `${count} day${count === 1 ? '' : 's'} ${noun} in ${calYear} · current streak ${cur} · best ${bestStreak(h, t)}`;
+  }
+
+  // edit any past day from the calendar; balls appear/disappear to match
+  function setDay(h, d) {
+    const t = dayKey();
+    if (d > t) return;
+    if (d === t) return toggle(h.id);
+    if (h.type === 'keep') {
+      if (h.done[d]) { delete h.done[d]; removeBall(h.id, d); }
+      else { h.done[d] = true; if (!hasBall(h.id, d)) enqueue(h.id, d, 0); }
+      if (d < h.created) h.created = d;
+    } else if (d < h.created) {
+      // start tracking earlier: every day from here is counted clean
+      h.created = d;
+      h.settled = shift(d, -1);
+      settle();
+    } else if (h.slips[d]) {
+      delete h.slips[d];
+      if (!hasBall(h.id, d)) enqueue(h.id, d, 0);
+    } else {
+      h.slips[d] = true;
+      removeBall(h.id, d);
+    }
+    syncRows();
+    refreshCal();
+    touch();
+  }
+
+  calGrid.addEventListener('click', (e) => {
+    const c = e.target.closest('button.c');
+    const h = habitById(calHabit);
+    if (c && h) setDay(h, c.dataset.d);
+  });
+  $('#calPrev').addEventListener('click', () => { calYear--; buildCal(); });
+  $('#calNext').addEventListener('click', () => { calYear++; buildCal(); });
+  $('#calClose').addEventListener('click', closeCalendar);
+  cal.addEventListener('pointerdown', (e) => { if (e.target === cal) closeCalendar(); });
+  addEventListener('keydown', (e) => { if (e.key === 'Escape') closeCalendar(); });
+
+  /* ================= export / import ================= */
+
+  function snapshot() {
+    save();
+    return { habits: state.habits, balls: state.balls, updatedAt: state.updatedAt };
+  }
+
+  $('#exportBtn').addEventListener('click', () => {
+    const blob = new Blob([JSON.stringify(snapshot(), null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `ballpit-${dayKey()}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+
+  const importFile = $('#importFile');
+  $('#importBtn').addEventListener('click', () => importFile.click());
+  importFile.addEventListener('change', async () => {
+    const f = importFile.files[0];
+    importFile.value = '';
+    if (!f) return;
+    try {
+      const obj = JSON.parse(await f.text());
+      if (!obj || !Array.isArray(obj.habits)) throw new Error();
+      if (state.habits.length && !confirm(`Replace your ${state.habits.length} habit(s) with the ${obj.habits.length} in this file?`)) return;
+      replaceAll(obj);
+      touch();
+    } catch (e) {
+      alert("That file doesn't look like a Ballpit export.");
+    }
+  });
+
+  /* ---------- add form ---------- */
+
+  const addBtn = $('#addBtn'), form = $('#form'), inp = $('#inp');
+  let newType = 'keep';
+
+  function openForm() {
+    addBtn.hidden = true; form.hidden = false;
+    inp.value = ''; inp.focus();
+  }
+  function closeForm() {
+    form.hidden = true; addBtn.hidden = false;
+  }
+
+  addBtn.addEventListener('click', openForm);
+  form.querySelectorAll('.seg button').forEach((b) =>
+    b.addEventListener('click', () => {
+      newType = b.dataset.t;
+      form.querySelectorAll('.seg button').forEach((x) => x.classList.toggle('on', x === b));
+      inp.focus();
+    })
+  );
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const name = inp.value.trim();
+    if (!name) return;
+    addHabit(name, newType);
+    inp.value = '';
+    closeForm();
+  });
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeForm(); });
+  document.addEventListener('pointerdown', (e) => {
+    if (!form.hidden && !form.contains(e.target) && !inp.value.trim()) closeForm();
+  });
+
+  /* ---------- date & day rollover ---------- */
+
+  let today = dayKey();
+  function showDate() {
+    $('#date').textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+  }
+  function checkDay() {
+    if (dayKey() === today) return;
+    today = dayKey();
+    showDate(); settle(); syncRows();
+  }
+
+  /* ---------- events ---------- */
+
+  let saveTimer = 0;
+  function saveSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(save, 2500); }
+
+  addEventListener('resize', layout);
+  addEventListener('pointermove', (e) => { pointer.x = e.clientX; pointer.y = e.clientY; pointer.on = e.pointerType === 'mouse'; });
+  document.addEventListener('pointerleave', () => { pointer.on = false; });
+  addEventListener('pagehide', save);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) save(); else checkDay(); });
+  setInterval(save, 5000);
+  setInterval(checkDay, 30000);
+
+
+  /* ---------- console helpers: ballpit.export() / .import() / .backfill() ---------- */
+
+  window.ballpit = {
+    // copy this string to move everything to another browser
+    export() {
+      return JSON.stringify(snapshot());
+    },
+    // paste a string (or object) from export()
+    import(data) {
+      replaceAll(typeof data === 'string' ? JSON.parse(data) : data);
+      touch();
+      return 'imported';
+    },
+    // used by sync.js
+    getData: snapshot,
+    replace: replaceAll,
+    onChange(fn) { changeListeners.push(fn); },
+    // give a habit an existing streak of `days` days before today; the earned balls drop in
+    backfill(name, days) {
+      const h = state.habits.find((x) => x.name.toLowerCase() === String(name).toLowerCase());
+      if (!h) throw new Error(`No habit named "${name}". Habits: ${state.habits.map((x) => x.name).join(', ')}`);
+      days = Math.max(0, Math.floor(days));
+      const t = dayKey();
+      const start = shift(t, -days);
+      if (h.type === 'keep') {
+        let delay = 200;
+        for (let n = days; n >= 1; n--) {
+          const d = shift(t, -n);
+          if (h.done[d]) continue;
+          h.done[d] = true;
+          enqueue(h.id, d, delay);
+          delay += 140;
+        }
+        if (start < h.created) h.created = start;
+      } else {
+        for (const d of Object.keys(h.slips)) if (d >= start && d < t) delete h.slips[d];
+        h.created = start;
+        h.settled = shift(start, -1);
+        settle();
+      }
+      syncRows();
+      refreshCal();
+      touch();
+      return `${h.name}: ${days} day${days === 1 ? '' : 's'} added`;
+    },
+  };
+
+  /* ---------- boot ---------- */
+
+  layout();
+  showDate();
+  syncRows();
+  restoreBalls();
+  R = targetR();
+  settle();
+  requestAnimationFrame((t) => { last = t; frame(t); });
+})();

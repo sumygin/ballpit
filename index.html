@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Ballpit</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="shortcut icon" href="ballpit_icon.png" type="image/x-icon">
+</head>
+<body>
+  <canvas id="pit"></canvas>
+
+  <aside id="side">
+    <header id="brand">
+      <img src="ballpit_icon.png" alt="" width="26" height="26">
+      <span class="title">ballpit</span>
+      <span class="by">by makxyak</span>
+    </header>
+
+    <div id="date"></div>
+    <div id="list"></div>
+    <p id="empty">Add a habit to start filling the pit.</p>
+
+    <div id="add">
+      <button id="addBtn" type="button">+ new habit</button>
+      <form id="form" hidden autocomplete="off">
+        <input id="inp" maxlength="28" placeholder="Habit name" spellcheck="false">
+        <div class="seg">
+          <button type="button" data-t="keep" class="on">keep</button>
+          <button type="button" data-t="quit">quit</button>
+          <span class="hint">enter ↵</span>
+        </div>
+      </form>
+    </div>
+
+    <div id="tools">
+      <button id="exportBtn" type="button">export</button>
+      <button id="importBtn" type="button">import</button>
+      <input id="importFile" type="file" accept="application/json,.json" hidden>
+      <button id="account" type="button" hidden></button>
+    </div>
+  </aside>
+
+  <div id="cal" hidden>
+    <div class="card" role="dialog" aria-labelledby="calTitle">
+      <div class="calhead">
+        <div>
+          <h2 id="calTitle"></h2>
+          <p id="calStats"></p>
+        </div>
+        <div class="yr">
+          <button id="calPrev" type="button" aria-label="Previous year">‹</button>
+          <span id="calYear"></span>
+          <button id="calNext" type="button" aria-label="Next year">›</button>
+        </div>
+        <button id="calClose" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="gridwrap">
+        <div class="gridin">
+          <div id="calMonths"></div>
+          <div id="calGrid"></div>
+        </div>
+      </div>
+      <p class="calhint">Tap any past day to change it. The pit updates to match.</p>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+  <script type="module" src="sync.js"></script>
+</body>
+</html>
