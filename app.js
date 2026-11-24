@@ -34,27 +34,6 @@
   };
   const easeInCubic = (t) => t * t * t;
 
-  // softer version of a palette colour for the balls: less saturation, slightly lighter
-  const mutedCache = new Map();
-  function mute(hex) {
-    if (mutedCache.has(hex)) return mutedCache.get(hex);
-    const n = parseInt(hex.slice(1), 16);
-    let r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
-    const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
-    let h = 0, s = 0, l = (mx + mn) / 2;
-    if (mx !== mn) {
-      const d = mx - mn;
-      s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
-      h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
-      h *= 60;
-    }
-    s *= 0.55;
-    l = l * 0.85 + 0.62 * 0.15;
-    const out = `hsl(${h.toFixed(1)} ${(s * 100).toFixed(1)}% ${(l * 100).toFixed(1)}%)`;
-    mutedCache.set(hex, out);
-    return out;
-  }
-
   /* ================= state ================= */
 
   function load() {
@@ -263,7 +242,7 @@
   function makeBall(h, d, s, x, y, vx = 0, vy = 0) {
     const habit = habitById(h);
     return {
-      id: uid(), h, d, s, c: habit ? mute(habit.color) : '#999',
+      id: uid(), h, d, s, c: habit ? habit.color : '#999',
       x, y, px: x - vx * H, py: y - vy * H,
       grow: 0, dying: false, die: 0, fresh: true, sp: 0, kickAt: 0,
     };
