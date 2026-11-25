@@ -21,7 +21,11 @@
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
-  const dayKey = (d = new Date()) =>
+  // a "day" runs from 4am to 4am, so late nights still count as the day before
+  const DAY_START_HOUR = 4;
+  const logicalNow = () => new Date(Date.now() - DAY_START_HOUR * 3600 * 1000);
+
+  const dayKey = (d = logicalNow()) =>
     `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const shift = (k, n) => {
     const [y, m, d] = k.split('-').map(Number);
@@ -574,7 +578,7 @@
 
   function openCalendar(id) {
     calHabit = id;
-    calYear = new Date().getFullYear();
+    calYear = logicalNow().getFullYear();
     cal.hidden = false;
     buildCal();
     requestAnimationFrame(() => requestAnimationFrame(() => cal.classList.add('open')));
@@ -594,7 +598,7 @@
     cal.style.setProperty('--c', h.color);
     $('#calTitle').textContent = h.name;
     $('#calYear').textContent = calYear;
-    $('#calNext').disabled = calYear >= new Date().getFullYear();
+    $('#calNext').disabled = calYear >= logicalNow().getFullYear();
 
     calGrid.textContent = '';
     const months = $('#calMonths');
@@ -747,7 +751,7 @@
 
   let today = dayKey();
   function showDate() {
-    $('#date').textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+    $('#date').textContent = logicalNow().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
   }
   function checkDay() {
     if (dayKey() === today) return;
