@@ -27,11 +27,14 @@ service cloud.firestore {
     match /users/{uid} {
       allow read, write: if request.auth != null && request.auth.uid == uid;
     }
+    match /users/{uid}/backups/{day} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
   }
 }
 ```
 
-These rules let each signed-in person read and write only their own document.
+These rules let each signed-in person read and write only their own document and its daily backups.
 
 ## 5. Run it over http (not file://)
 Google sign-in doesn't work when you open `index.html` straight from disk. Serve the folder instead:
@@ -51,7 +54,9 @@ Add the resulting domain under **Authentication → Settings → Authorized doma
 
 ## How syncing behaves
 - Your whole ballpit (habits, history, ball positions) is stored as one document at `users/{your uid}`.
-- Every change is pushed about a second later. Other open devices pick it up live.
-- If two devices disagree, the most recent change wins.
-- The first time you sign in on a browser that already has habits while your account also has habits, you're asked which set to keep.
+- Syncing **merges**, it never overwrites. Days ticked on any device are kept. A day is only cleared if someone un-ticked it after it was ticked elsewhere, and a deleted habit stays deleted.
+- A device that's been offline for weeks can only add what it knows. It can't erase history it never saw.
+- Every write runs in a Firestore transaction, so two devices saving at once can't clobber each other.
+- Once a day, before the cloud copy changes, the old version is saved to `users/{uid}/backups/YYYY-MM-DD`. You can see them under Firestore → Data.
+- Each browser also keeps its previous copy in localStorage under `ballpit.v1.backup` before applying synced data.
 - Signing out keeps a local copy in that browser.

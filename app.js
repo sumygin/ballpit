@@ -43,9 +43,11 @@
   function load() {
     try {
       const s = JSON.parse(localStorage.getItem(KEY));
-      if (s && Array.isArray(s.habits)) return { habits: s.habits, balls: Array.isArray(s.balls) ? s.balls : [], updatedAt: s.updatedAt || 0 };
+      if (s && Array.isArray(s.habits)) {
+        return { habits: s.habits, balls: Array.isArray(s.balls) ? s.balls : [], deleted: s.deleted || {}, updatedAt: s.updatedAt || 0 };
+      }
     } catch (e) { /* ignore */ }
-    return { habits: [], balls: [], updatedAt: 0 };
+    return { habits: [], balls: [], deleted: {}, updatedAt: 0 };
   }
 
   const state = load();
@@ -68,6 +70,12 @@
     state.updatedAt = Date.now();
     save();
     for (const fn of changeListeners) { try { fn(); } catch (e) { console.error(e); } }
+  }
+
+  // remember when each day was changed, so sync can tell a deliberate undo from a day a stale device never saw
+  function mark(h, kind, d) {
+    if (!h.edits) h.edits = {};
+    h.edits[`${kind}:${d}`] = Date.now();
   }
 
   function pickColor() {
@@ -336,7 +344,7 @@
         d = shift(d, 1);
       }
     }
-    if (added) touch(); else save();
+    save(); // handing out balls is automatic, not an edit, so it never makes old data look new
   }
 
   /* ================= loop ================= */
@@ -498,9 +506,11 @@
     if (h.type === 'keep') {
       if (h.done[t]) { delete h.done[t]; removeBall(h.id, t); }
       else { h.done[t] = true; enqueue(h.id, t, 120); }
+      mark(h, 'done', t);
     } else {
       if (h.slips[t]) delete h.slips[t];
       else h.slips[t] = true;
+      mark(h, 'slips', t);
     }
     syncRows();
     refreshCal();
@@ -521,6 +531,7 @@
 
   function deleteHabit(id) {
     state.habits = state.habits.filter((h) => h.id !== id);
+    state.deleted[id] = Date.now();
     for (const b of balls) if (b.h === id) b.dying = true;
     for (let i = queue.length - 1; i >= 0; i--) if (queue[i].h === id) queue.splice(i, 1);
     if (calHabit === id) closeCalendar();
@@ -531,9 +542,12 @@
   // swap in a whole new dataset (file import or cloud sync) without reloading
   function replaceAll(obj) {
     if (!obj || !Array.isArray(obj.habits)) throw new Error('Not ballpit data');
+    obj = JSON.parse(JSON.stringify(obj)); // never share objects with the caller (e.g. sync's copy of the cloud)
     closeCalendar(true);
+    try { localStorage.setItem(KEY + '.backup', JSON.stringify(snapshot())); } catch (e) { /* ignore */ }
     state.habits = obj.habits;
     state.balls = Array.isArray(obj.balls) ? obj.balls : [];
+    state.deleted = obj.deleted || {};
     state.updatedAt = obj.updatedAt || Date.now();
     balls = [];
     queue.length = 0;
@@ -651,6 +665,7 @@
     if (h.type === 'keep') {
       if (h.done[d]) { delete h.done[d]; removeBall(h.id, d); }
       else { h.done[d] = true; if (!hasBall(h.id, d)) enqueue(h.id, d, 0); }
+      mark(h, 'done', d);
       if (d < h.created) h.created = d;
     } else if (d < h.created) {
       // start tracking earlier: every day from here is counted clean
@@ -659,9 +674,11 @@
       settle();
     } else if (h.slips[d]) {
       delete h.slips[d];
+      mark(h, 'slips', d);
       if (!hasBall(h.id, d)) enqueue(h.id, d, 0);
     } else {
       h.slips[d] = true;
+      mark(h, 'slips', d);
       removeBall(h.id, d);
     }
     syncRows();
@@ -684,8 +701,101 @@
 
   function snapshot() {
     save();
-    return { habits: state.habits, balls: state.balls, updatedAt: state.updatedAt };
+    return JSON.parse(JSON.stringify({ habits: state.habits, balls: state.balls, deleted: state.deleted, updatedAt: state.updatedAt }));
   }
+
+  /* ================= merging two copies (sync) ================= */
+  // Nothing a device never saw can be removed by it: days are combined, and a day is only
+  // cleared when someone explicitly un-ticked it later than it was ticked elsewhere.
+
+  const lastEdit = (h) => Math.max(0, ...Object.values(h.edits || {}));
+
+  function mergeKind(a, b, kind) {
+    const out = {};
+    const keys = new Set([
+      ...Object.keys(a[kind] || {}), ...Object.keys(b[kind] || {}),
+      ...Object.keys(a.edits || {}).concat(Object.keys(b.edits || {}))
+        .filter((k) => k.startsWith(kind + ':')).map((k) => k.slice(kind.length + 1)),
+    ]);
+    for (const d of keys) {
+      const ea = (a.edits || {})[`${kind}:${d}`] || 0;
+      const eb = (b.edits || {})[`${kind}:${d}`] || 0;
+      let v;
+      if (ea || eb) v = ea >= eb ? !!(a[kind] || {})[d] : !!(b[kind] || {})[d];
+      else v = !!(a[kind] || {})[d] || !!(b[kind] || {})[d];
+      if (v) out[d] = true;
+    }
+    return out;
+  }
+
+  function mergeHabit(a, b) {
+    const edits = { ...(a.edits || {}) };
+    for (const [k, t] of Object.entries(b.edits || {})) edits[k] = Math.max(edits[k] || 0, t);
+    const created = [a.created, b.created].filter(Boolean).sort()[0];
+    const settled = [a.settled, b.settled].filter(Boolean).sort().pop() || null;
+    return {
+      ...b, ...a, // name/colour/type: prefer this device's copy
+      created,
+      settled: (a.type || b.type) === 'quit' ? settled : null,
+      done: mergeKind(a, b, 'done'),
+      slips: mergeKind(a, b, 'slips'),
+      edits,
+    };
+  }
+
+  function mergeData(local, remote) {
+    if (!remote || !Array.isArray(remote.habits)) return local;
+    const deleted = { ...(remote.deleted || {}) };
+    for (const [id, t] of Object.entries(local.deleted || {})) deleted[id] = Math.max(deleted[id] || 0, t);
+
+    const byId = (list) => new Map(list.map((h) => [h.id, h]));
+    const L = byId(local.habits), Rm = byId(remote.habits);
+    const order = [...L.keys(), ...[...Rm.keys()].filter((id) => !L.has(id))];
+    const habits = [];
+    for (const id of order) {
+      const a = L.get(id), b = Rm.get(id);
+      const h = a && b ? mergeHabit(a, b) : JSON.parse(JSON.stringify(a || b));
+      if (deleted[id] && deleted[id] >= lastEdit(h)) continue; // deleted after its last edit
+      habits.push(h);
+    }
+
+    // rebuild the balls from the merged history, keeping this device's ball positions
+    const t = dayKey();
+    const pos = new Map();
+    for (const b of remote.balls || []) pos.set(`${b.h}|${b.d}`, b);
+    for (const b of local.balls || []) pos.set(`${b.h}|${b.d}`, b);
+    const balls = [];
+    const need = (h, d) => {
+      const old = pos.get(`${h.id}|${d}`);
+      balls.push(old || { id: uid(), h: h.id, d, s: 0.86 + Math.random() * 0.28, fx: Math.random(), fy: (W.floor || 800) + 60 + Math.random() * 200 });
+    };
+    for (const h of habits) {
+      if (h.type === 'keep') {
+        for (const d of Object.keys(h.done).sort()) if (d <= t) need(h, d);
+      } else if (h.settled) {
+        for (let d = h.created, g = 0; d <= h.settled && d < t && g < 20000; d = shift(d, 1), g++) {
+          if (!h.slips[d]) need(h, d);
+        }
+      }
+    }
+    return { habits, balls, deleted, updatedAt: Math.max(local.updatedAt || 0, remote.updatedAt || 0) };
+  }
+
+  // compare only what matters (not ball positions), independent of key order
+  function canon(v) {
+    if (Array.isArray(v)) return '[' + v.map(canon).join(',') + ']';
+    if (v && typeof v === 'object') return '{' + Object.keys(v).sort().map((k) => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}';
+    return JSON.stringify(v);
+  }
+  const norm = (data) => ({
+    h: (data.habits || []).map((h) => {
+      const x = { ...h, done: h.done || {}, slips: h.slips || {}, settled: h.settled || null };
+      if (!x.edits || !Object.keys(x.edits).length) delete x.edits;
+      return x;
+    }),
+    d: data.deleted || {},
+  });
+  const sameData = (a, b) => canon(norm(a)) === canon(norm(b));
 
   $('#exportBtn').addEventListener('click', () => {
     const blob = new Blob([JSON.stringify(snapshot(), null, 2)], { type: 'application/json' });
@@ -789,6 +899,8 @@
     // used by sync.js
     getData: snapshot,
     replace: replaceAll,
+    merge: mergeData,
+    same: sameData,
     onChange(fn) { changeListeners.push(fn); },
     // give a habit an existing streak of `days` days before today; the earned balls drop in
     backfill(name, days) {
@@ -803,12 +915,13 @@
           const d = shift(t, -n);
           if (h.done[d]) continue;
           h.done[d] = true;
+          mark(h, 'done', d);
           enqueue(h.id, d, delay);
           delay += 140;
         }
         if (start < h.created) h.created = start;
       } else {
-        for (const d of Object.keys(h.slips)) if (d >= start && d < t) delete h.slips[d];
+        for (const d of Object.keys(h.slips)) if (d >= start && d < t) { delete h.slips[d]; mark(h, 'slips', d); }
         h.created = start;
         h.settled = shift(start, -1);
         settle();
