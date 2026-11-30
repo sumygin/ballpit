@@ -466,16 +466,23 @@
     const last = p.levels.length - 1;
     const anchors = [...p.anchors].sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
     const dayLevel = {};
-    let level = 0, run = 0, ai = 0, ups = 0;
+    let level = 0, run = 0, ai = 0, prevOk = false;
     for (let d = anchors[0].from, g = 0; d <= t && g < 20000; d = shift(d, 1), g++) {
-      while (ai < anchors.length && anchors[ai].from <= d) { level = clamp(anchors[ai].level | 0, 0, last); run = 0; ai++; }
+      while (ai < anchors.length && anchors[ai].from <= d) {
+        level = clamp(anchors[ai].level | 0, 0, last); run = 0; prevOk = false; ai++;
+      }
       const ok = h.type === 'keep' ? !!h.done[d] : d >= h.created && !h.slips[d] && d < t;
+      // today isn't over yet: an unticked keep day or an unslipped quit day can't break anything
+      const pending = !ok && d === t && !(h.type === 'quit' && h.slips[d]);
       if (ok) {
         dayLevel[d] = level + 1;
         run++;
-        if (run >= n && level < last) { level++; run = 0; ups++; }
-      } else if (d !== t) {
-        run = 0; // today isn't over yet, so it can't break the run
+        prevOk = true;
+        if (run >= n && level < last) { level++; run = 0; }
+      } else if (!pending) {
+        if (prevOk && level > 0) level--; // breaking a streak costs one level, not all of them
+        run = 0;
+        prevOk = false;
       }
     }
     return { level, run, n, last, dayLevel, count: p.levels.length };
