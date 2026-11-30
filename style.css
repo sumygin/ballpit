@@ -144,6 +144,28 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--muted-hover
   100% { transform: scale(1); }
 }
 
+.lvname {
+  margin-top: 1px;
+  max-width: calc(100% - 60px);
+  font-size: 17px;
+  font-weight: 500;
+  letter-spacing: -.01em;
+  line-height: 1.25;
+  color: var(--soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: color .5s var(--ease);
+}
+.lvname:empty { display: none; }
+.habit.filled .lvname { color: var(--c); }
+.habit.lvlup .lvname { animation: lvlname .7s var(--ease); }
+@keyframes lvlname {
+  0% { opacity: 0; transform: translateY(6px); }
+  100% { opacity: 1; transform: none; }
+}
+
 .meta {
   margin-top: 3px;
   font-size: 12px;

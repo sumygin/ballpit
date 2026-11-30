@@ -465,11 +465,6 @@
     }
   }
 
-  const displayName = (h) => {
-    const pr = progCache.get(h.id);
-    return (pr && (h.prog.levels[pr.level] || '').trim()) || h.name;
-  };
-
   /* ================= habit list UI ================= */
 
   const list = $('#list');
@@ -509,6 +504,9 @@
     label.textContent = h.name;
     name.appendChild(label);
 
+    const lvname = document.createElement('div');
+    lvname.className = 'lvname';
+
     const meta = document.createElement('div');
     meta.className = 'meta';
     meta.innerHTML = '<i class="dot"></i><span class="type"></span><span class="lvl"></span><span class="txt"></span>';
@@ -528,9 +526,10 @@
     del.title = 'Delete habit';
     acts.append(calBtn, del);
 
-    el.append(name, meta, acts);
+    el.append(name, lvname, meta, acts);
 
     name.addEventListener('click', () => toggle(h.id));
+    lvname.addEventListener('click', () => toggle(h.id));
     calBtn.addEventListener('click', () => openCalendar(h.id));
     let timer = 0;
     del.addEventListener('click', () => {
@@ -540,7 +539,7 @@
       timer = setTimeout(() => { el.classList.remove('confirm'); del.textContent = '✕'; }, 2600);
     });
 
-    return { el, name, label, txt: meta.querySelector('.txt'), lvl: meta.querySelector('.lvl'), level: null };
+    return { el, name, label, lvname, txt: meta.querySelector('.txt'), lvl: meta.querySelector('.lvl'), level: null };
   }
 
   function syncRows() {
@@ -551,9 +550,10 @@
       if (!r) { r = makeRow(h); rows.set(h.id, r); list.appendChild(r.el); }
       const filled = h.type === 'keep' ? !!h.done[t] : !h.slips[t];
       r.el.classList.toggle('filled', filled);
-      const label = displayName(h);
-      if (r.label.textContent !== label) r.label.textContent = label;
+      if (r.label.textContent !== h.name) r.label.textContent = h.name;
       const pr = progCache.get(h.id);
+      const lvText = pr ? (h.prog.levels[pr.level] || '').trim() || `Level ${pr.level + 1}` : '';
+      if (r.lvname.textContent !== lvText) r.lvname.textContent = lvText;
       r.lvl.textContent = pr ? `lv ${pr.level + 1}` : '';
       let txt = metaText(h, t);
       if (pr) txt += pr.level < pr.last ? ` · ${pr.run}/${pr.n} to next` : ' · max level';
