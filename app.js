@@ -411,6 +411,37 @@
   const readRingColor = () => { ringColor = getComputedStyle(document.body).backgroundColor || ringColor; };
   try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', readRingColor); } catch (e) { /* old browsers */ }
 
+  // soft halo behind balls above level 1, wider and stronger with each level (maxes out at level 6)
+  const glows = new Map();
+
+  function glowFor(color, step) {
+    const key = color + step;
+    let g = glows.get(key);
+    if (g) return g;
+    const size = 128, half = size / 2;
+    const spread = 1.4 + step * 0.22;           // glow radius, in ball radii
+    const a = 0.3 + step * 0.13;                // opacity right at the ball's edge
+    const hex = (v) => color + Math.round(v * 255).toString(16).padStart(2, '0');
+    const img = document.createElement('canvas');
+    img.width = img.height = size;
+    const c = img.getContext('2d');
+    const grad = c.createRadialGradient(half, half, 0, half, half, half);
+    grad.addColorStop(0, hex(a));
+    grad.addColorStop(1 / spread, hex(a));
+    grad.addColorStop((1 + 1 / spread) / 2, hex(a * 0.3));
+    grad.addColorStop(1, hex(0));
+    c.fillStyle = grad;
+    c.fillRect(0, 0, size, size);
+    g = { img, spread };
+    glows.set(key, g);
+    return g;
+  }
+
+  const levelOf = (b) => {
+    const pr = progCache.get(b.h);
+    return pr ? pr.dayLevel[b.d] || 0 : 0;
+  };
+
   function draw() {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, innerWidth, innerHeight);
@@ -424,6 +455,15 @@
       ctx.arc(e.x, e.y, e.r0 + k * 26, 0, Math.PI * 2);
       ctx.stroke();
     }
+    // all glows go down first, so they never tint a neighbouring ball
+    for (const b of balls) {
+      const r = radius(b), lv = levelOf(b);
+      if (lv < 2 || r < 0.3) continue;
+      const g = glowFor(b.c, Math.min(lv - 2, 4));
+      const gr = r * g.spread;
+      ctx.globalAlpha = b.dying ? 1 - b.die : 1;
+      ctx.drawImage(g.img, b.x - gr, b.y - gr, gr * 2, gr * 2);
+    }
     ctx.globalAlpha = 1;
 
     for (const b of balls) {
@@ -436,8 +476,7 @@
       ctx.fill();
 
       // one ring per level the day was completed at
-      const pr = progCache.get(b.h);
-      const lv = pr ? pr.dayLevel[b.d] || 0 : 0;
+      const lv = levelOf(b);
       if (lv && r > 3) {
         const gap = Math.min(r * 0.2, (r * 0.86) / (lv + 0.3));
         ctx.strokeStyle = ringColor;
@@ -596,7 +635,9 @@
         r.lvtag.textContent = `lv ${pr.level + 1}`;
         r.lvprog.textContent = pr.level < pr.last ? `${pr.run}/${pr.n}` : '';
       }
-      r.txt.textContent = metaText(h, t);
+      const text = metaText(h, t);
+      r.txt.textContent = text;
+      r.txt.classList.toggle('streak', /^[1-9]/.test(text)); // not "slipped" or "0 days clean"
       const lv = pr ? pr.level : -1;
       if (r.level !== null && lv > r.level) levelUp(r);
       r.level = lv;
