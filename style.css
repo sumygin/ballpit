@@ -82,7 +82,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--muted-hover
 #list {
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: 26px;
   overflow-y: auto;
   min-height: 0;
   margin: 0 -12px;
@@ -142,30 +142,57 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--muted-hover
   100% { transform: scale(1); }
 }
 
-.lvname {
-  margin-top: 1px;
-  max-width: calc(100% - 60px);
-  font-size: 17px;
+.lvline {
+  display: none;
+  align-items: center;
+  gap: 9px;
+  margin-top: 7px;
+  max-width: calc(100% - 40px);
+  cursor: pointer;
+}
+.habit.leveled .lvline { display: flex; }
+.lvtag {
+  flex: none;
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  line-height: 1;
+  padding: 4px 7px 3px;
+  border-radius: 999px;
+  color: var(--soft);
+  background: var(--line);
+  transition: color .5s var(--ease), background .5s var(--ease);
+}
+.lvtext {
+  min-width: 0;
+  font-size: 15px;
   font-weight: 500;
-  letter-spacing: -.01em;
-  line-height: 1.25;
+  line-height: 1.3;
   color: var(--soft);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  cursor: pointer;
   transition: color .5s var(--ease);
 }
-.lvname:empty { display: none; }
-.habit.filled .lvname { color: var(--c); }
-.habit.lvlup .lvname { animation: lvlname .7s var(--ease); }
+.lvprog {
+  flex: none;
+  font-size: 12px;
+  color: var(--soft);
+  opacity: .8;
+  font-variant-numeric: tabular-nums;
+}
+.lvprog:empty { display: none; }
+.habit.filled .lvtag { color: var(--c); background: color-mix(in srgb, var(--c) 16%, transparent); }
+.habit.filled .lvtext { color: var(--ink); }
+.habit.lvlup .lvtext, .habit.lvlup .lvtag { animation: lvlname .7s var(--ease); }
 @keyframes lvlname {
   0% { opacity: 0; transform: translateY(6px); }
   100% { opacity: 1; transform: none; }
 }
 
 .meta {
-  margin-top: 3px;
+  margin-top: 5px;
   font-size: 12px;
   color: var(--soft);
   letter-spacing: .01em;
@@ -178,9 +205,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--muted-hover
   background: var(--c);
   flex: none;
 }
-.meta .type, .meta .lvl { text-transform: uppercase; letter-spacing: .08em; font-size: 10px; }
-.meta .lvl { color: var(--c); font-weight: 600; }
-.meta .lvl:empty { display: none; }
+.meta .type { text-transform: uppercase; letter-spacing: .08em; font-size: 10px; }
+.habit.leveled .meta { margin-top: 6px; }
 
 .habit.lvlup .name span { animation: lvlfill .9s var(--ease); }
 .habit.lvlup .name { animation: pop .6s var(--ease); }

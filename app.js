@@ -504,11 +504,12 @@
     name.appendChild(label);
 
     const lvname = document.createElement('div');
-    lvname.className = 'lvname';
+    lvname.className = 'lvline';
+    lvname.innerHTML = '<span class="lvtag"></span><span class="lvtext"></span><span class="lvprog"></span>';
 
     const meta = document.createElement('div');
     meta.className = 'meta';
-    meta.innerHTML = '<i class="dot"></i><span class="type"></span><span class="lvl"></span><span class="txt"></span>';
+    meta.innerHTML = '<i class="dot"></i><span class="type"></span><span class="txt"></span>';
     meta.querySelector('.type').textContent = h.type;
 
     const acts = document.createElement('div');
@@ -538,7 +539,11 @@
       timer = setTimeout(() => { el.classList.remove('confirm'); del.textContent = '✕'; }, 2600);
     });
 
-    return { el, name, label, lvname, txt: meta.querySelector('.txt'), lvl: meta.querySelector('.lvl'), level: null };
+    return {
+      el, name, label, lvname,
+      lvtag: lvname.querySelector('.lvtag'), lvtext: lvname.querySelector('.lvtext'), lvprog: lvname.querySelector('.lvprog'),
+      txt: meta.querySelector('.txt'), level: null,
+    };
   }
 
   function syncRows() {
@@ -551,12 +556,14 @@
       r.el.classList.toggle('filled', filled);
       if (r.label.textContent !== h.name) r.label.textContent = h.name;
       const pr = progCache.get(h.id);
-      const lvText = pr ? (h.prog.levels[pr.level] || '').trim() || `Level ${pr.level + 1}` : '';
-      if (r.lvname.textContent !== lvText) r.lvname.textContent = lvText;
-      r.lvl.textContent = pr ? `lv ${pr.level + 1}` : '';
-      let txt = metaText(h, t);
-      if (pr && pr.level < pr.last) txt = [txt, `${pr.run}/${pr.n}`].filter(Boolean).join(' · ');
-      r.txt.textContent = txt;
+      r.el.classList.toggle('leveled', !!pr);
+      if (pr) {
+        const lvText = (h.prog.levels[pr.level] || '').trim() || `Level ${pr.level + 1}`;
+        if (r.lvtext.textContent !== lvText) r.lvtext.textContent = lvText;
+        r.lvtag.textContent = `lv ${pr.level + 1}`;
+        r.lvprog.textContent = pr.level < pr.last ? `${pr.run}/${pr.n}` : '';
+      }
+      r.txt.textContent = metaText(h, t);
       const lv = pr ? pr.level : -1;
       if (r.level !== null && lv > r.level) levelUp(r);
       r.level = lv;
