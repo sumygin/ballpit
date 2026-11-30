@@ -484,10 +484,9 @@
   function metaText(h, t) {
     if (h.type === 'keep') {
       const s = streakKeep(h, t);
-      if (h.done[t]) return s > 1 ? `${s} day streak` : 'done today';
-      return s > 0 ? `${s} day streak · tap to continue` : 'tap when done';
+      return s > 0 ? `${s} day streak` : '';
     }
-    if (h.slips[t]) return 'slipped today · tap to undo';
+    if (h.slips[t]) return 'slipped';
     const c = cleanQuit(h, t);
     return `${c} day${c === 1 ? '' : 's'} clean`;
   }
@@ -556,7 +555,7 @@
       if (r.lvname.textContent !== lvText) r.lvname.textContent = lvText;
       r.lvl.textContent = pr ? `lv ${pr.level + 1}` : '';
       let txt = metaText(h, t);
-      if (pr) txt += pr.level < pr.last ? ` · ${pr.run}/${pr.n} to next` : ' · max level';
+      if (pr && pr.level < pr.last) txt = [txt, `${pr.run}/${pr.n}`].filter(Boolean).join(' · ');
       r.txt.textContent = txt;
       const lv = pr ? pr.level : -1;
       if (r.level !== null && lv > r.level) levelUp(r);
@@ -568,7 +567,6 @@
       r.el.classList.add('out');
       setTimeout(() => r.el.remove(), 400);
     }
-    $('#empty').hidden = state.habits.length > 0;
   }
 
   function levelUp(r) {
@@ -780,7 +778,7 @@
       li.querySelector('.badge').textContent = i + 1;
       const inp = li.querySelector('input');
       inp.value = name;
-      inp.placeholder = i === 0 ? `e.g. ${h.name}, level 1` : `Level ${i + 1}`;
+      inp.placeholder = `Level ${i + 1}`;
       inp.addEventListener('change', () => changeProg(h, (p) => { p.levels[i] = inp.value.trim(); }));
       inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') inp.blur(); });
       li.querySelector('.badge').addEventListener('click', () => changeProg(h, (p) => {
@@ -812,9 +810,9 @@
     });
     $('#advRow').hidden = !(h.prog && h.prog.levels && h.prog.levels.length > 1);
     const info = $('#progInfo');
-    if (!pr) info.textContent = 'Add levels to make this habit harder over time.';
-    else if (pr.level < pr.last) info.innerHTML = `<b>Level ${pr.level + 1}</b> of ${pr.count} · ${pr.run} of ${pr.n} days to level ${pr.level + 2}`;
-    else info.innerHTML = `<b>Level ${pr.level + 1}</b> of ${pr.count} · top level`;
+    if (!pr) info.textContent = '';
+    else if (pr.level < pr.last) info.innerHTML = `<b>Level ${pr.level + 1}</b> of ${pr.count} · ${pr.run}/${pr.n}`;
+    else info.innerHTML = `<b>Level ${pr.level + 1}</b> of ${pr.count}`;
   }
 
   $('#addLevel').addEventListener('click', () => {
