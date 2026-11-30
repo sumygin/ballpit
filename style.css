@@ -183,7 +183,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--muted-hover
   font-variant-numeric: tabular-nums;
 }
 .lvprog:empty { display: none; }
-.habit.filled .lvtag { color: var(--c); background: color-mix(in srgb, var(--c) 16%, transparent); }
+.habit.filled .lvtag { color: color-mix(in srgb, var(--c) 60%, var(--soft)); background: color-mix(in srgb, var(--c) 8%, transparent); }
 .habit.filled .lvtext { color: var(--ink); }
 .habit.lvlup .lvtext, .habit.lvlup .lvtag { animation: lvlname .7s var(--ease); }
 @keyframes lvlname {
@@ -208,9 +208,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--muted-hover
 .meta .type { text-transform: uppercase; letter-spacing: .08em; font-size: 10px; }
 .habit.leveled .meta { margin-top: 6px; }
 .meta .streak {
-  color: var(--c);
-  background: color-mix(in srgb, var(--c) 14%, transparent);
-  font-weight: 600;
+  color: color-mix(in srgb, var(--c) 60%, var(--soft));
+  background: color-mix(in srgb, var(--c) 8%, transparent);
+  font-weight: 500;
   padding: 1px 7px;
   border-radius: 99px;
 }
