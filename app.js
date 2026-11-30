@@ -381,6 +381,10 @@
     requestAnimationFrame(frame);
   }
 
+  let ringColor = '#f6f4ef';
+  const readRingColor = () => { ringColor = getComputedStyle(document.body).backgroundColor || ringColor; };
+  try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', readRingColor); } catch (e) { /* old browsers */ }
+
   function draw() {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, innerWidth, innerHeight);
@@ -404,9 +408,67 @@
       ctx.beginPath();
       ctx.arc(b.x, b.y, r, 0, Math.PI * 2);
       ctx.fill();
+
+      // one ring per level the day was completed at
+      const pr = progCache.get(b.h);
+      const lv = pr ? pr.dayLevel[b.d] || 0 : 0;
+      if (lv && r > 3) {
+        const gap = Math.min(r * 0.2, (r * 0.86) / (lv + 0.3));
+        ctx.strokeStyle = ringColor;
+        ctx.lineWidth = Math.max(0.9, gap * 0.38);
+        for (let i = 1; i <= lv; i++) {
+          const rr = r - gap * (i - 0.45);
+          if (rr < 1.2) break;
+          ctx.beginPath();
+          ctx.arc(b.x, b.y, rr, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
     }
     ctx.globalAlpha = 1;
   }
+
+  /* ================= levels ================= */
+  // h.prog = { levels: [names], n: days in a row to level up, anchors: [{ from: date, level }] }
+  // The level is worked out from the day history every time, so undo, calendar edits and sync
+  // all stay consistent. Anchors mark when levels were set up or a level was picked by hand.
+
+  function progress(h, t = dayKey()) {
+    const p = h.prog;
+    if (!p || !Array.isArray(p.levels) || !p.levels.length || !p.anchors || !p.anchors.length) return null;
+    const n = Math.max(1, Math.floor(p.n) || 7);
+    const last = p.levels.length - 1;
+    const anchors = [...p.anchors].sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
+    const dayLevel = {};
+    let level = 0, run = 0, ai = 0, ups = 0;
+    for (let d = anchors[0].from, g = 0; d <= t && g < 20000; d = shift(d, 1), g++) {
+      while (ai < anchors.length && anchors[ai].from <= d) { level = clamp(anchors[ai].level | 0, 0, last); run = 0; ai++; }
+      const ok = h.type === 'keep' ? !!h.done[d] : d >= h.created && !h.slips[d] && d < t;
+      if (ok) {
+        dayLevel[d] = level + 1;
+        run++;
+        if (run >= n && level < last) { level++; run = 0; ups++; }
+      } else if (d !== t) {
+        run = 0; // today isn't over yet, so it can't break the run
+      }
+    }
+    return { level, run, n, last, dayLevel, count: p.levels.length };
+  }
+
+  const progCache = new Map();
+  function refreshProgress() {
+    progCache.clear();
+    const t = dayKey();
+    for (const h of state.habits) {
+      const pr = progress(h, t);
+      if (pr) progCache.set(h.id, pr);
+    }
+  }
+
+  const displayName = (h) => {
+    const pr = progCache.get(h.id);
+    return (pr && (h.prog.levels[pr.level] || '').trim()) || h.name;
+  };
 
   /* ================= habit list UI ================= */
 
@@ -449,7 +511,7 @@
 
     const meta = document.createElement('div');
     meta.className = 'meta';
-    meta.innerHTML = '<i class="dot"></i><span class="type"></span><span class="txt"></span>';
+    meta.innerHTML = '<i class="dot"></i><span class="type"></span><span class="lvl"></span><span class="txt"></span>';
     meta.querySelector('.type').textContent = h.type;
 
     const acts = document.createElement('div');
@@ -478,17 +540,27 @@
       timer = setTimeout(() => { el.classList.remove('confirm'); del.textContent = '✕'; }, 2600);
     });
 
-    return { el, name, label, txt: meta.querySelector('.txt') };
+    return { el, name, label, txt: meta.querySelector('.txt'), lvl: meta.querySelector('.lvl'), level: null };
   }
 
   function syncRows() {
     const t = dayKey();
+    refreshProgress();
     for (const h of state.habits) {
       let r = rows.get(h.id);
       if (!r) { r = makeRow(h); rows.set(h.id, r); list.appendChild(r.el); }
       const filled = h.type === 'keep' ? !!h.done[t] : !h.slips[t];
       r.el.classList.toggle('filled', filled);
-      r.txt.textContent = metaText(h, t);
+      const label = displayName(h);
+      if (r.label.textContent !== label) r.label.textContent = label;
+      const pr = progCache.get(h.id);
+      r.lvl.textContent = pr ? `lv ${pr.level + 1}` : '';
+      let txt = metaText(h, t);
+      if (pr) txt += pr.level < pr.last ? ` · ${pr.run}/${pr.n} to next` : ' · max level';
+      r.txt.textContent = txt;
+      const lv = pr ? pr.level : -1;
+      if (r.level !== null && lv > r.level) levelUp(r);
+      r.level = lv;
     }
     for (const [id, r] of rows) {
       if (habitById(id)) continue;
@@ -497,6 +569,14 @@
       setTimeout(() => r.el.remove(), 400);
     }
     $('#empty').hidden = state.habits.length > 0;
+  }
+
+  function levelUp(r) {
+    r.el.classList.remove('lvlup');
+    void r.el.offsetWidth;
+    r.el.classList.add('lvlup');
+    setTimeout(() => r.el.classList.remove('lvlup'), 1000);
+    wave();
   }
 
   function toggle(id) {
@@ -610,7 +690,8 @@
     const h = habitById(calHabit);
     if (!h) return closeCalendar();
     cal.style.setProperty('--c', h.color);
-    $('#calTitle').textContent = h.name;
+    $('#calName').value = h.name;
+    buildLevels();
     $('#calYear').textContent = calYear;
     $('#calNext').disabled = calYear >= logicalNow().getFullYear();
 
@@ -655,7 +736,102 @@
     const noun = h.type === 'keep' ? 'done' : 'clean';
     $('#calStats').textContent =
       `${count} day${count === 1 ? '' : 's'} ${noun} in ${calYear} · current streak ${cur} · best ${bestStreak(h, t)}`;
+    refreshLevels();
   }
+
+  /* ---------- rename & levels editor ---------- */
+
+  const calName = $('#calName'), levelsEl = $('#levels'), advN = $('#advN');
+
+  function commitName() {
+    const h = habitById(calHabit);
+    if (!h) return;
+    const v = calName.value.trim();
+    if (!v) { calName.value = h.name; return; }
+    if (v === h.name) return;
+    h.name = v; // colour is a separate field, so it never changes
+    mark(h, 'meta', 'name');
+    syncRows();
+    touch();
+  }
+  calName.addEventListener('change', commitName);
+  calName.addEventListener('keydown', (e) => { if (e.key === 'Enter') calName.blur(); });
+
+  function changeProg(h, fn) {
+    if (!h.prog) h.prog = { levels: [], n: 7, anchors: [] };
+    fn(h.prog);
+    if (!h.prog.anchors.length && h.prog.levels.length) h.prog.anchors.push({ from: dayKey(), level: 0 });
+    mark(h, 'meta', 'prog');
+    syncRows();
+    refreshLevels();
+    touch();
+  }
+
+  function buildLevels() {
+    const h = habitById(calHabit);
+    if (!h) return;
+    levelsEl.textContent = '';
+    const levels = (h.prog && h.prog.levels) || [];
+    levels.forEach((name, i) => {
+      const li = document.createElement('li');
+      li.className = 'lv';
+      li.style.animationDelay = `${i * 30}ms`;
+      li.innerHTML = '<button type="button" class="badge" title="Make this the current level"></button><input maxlength="40" spellcheck="false"><button type="button" class="rm" title="Remove level">✕</button>';
+      li.querySelector('.badge').textContent = i + 1;
+      const inp = li.querySelector('input');
+      inp.value = name;
+      inp.placeholder = i === 0 ? `e.g. ${h.name}, level 1` : `Level ${i + 1}`;
+      inp.addEventListener('change', () => changeProg(h, (p) => { p.levels[i] = inp.value.trim(); }));
+      inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') inp.blur(); });
+      li.querySelector('.badge').addEventListener('click', () => changeProg(h, (p) => {
+        const t = dayKey();
+        p.anchors = p.anchors.filter((a) => a.from !== t);
+        p.anchors.push({ from: t, level: i });
+      }));
+      li.querySelector('.rm').addEventListener('click', () => {
+        changeProg(h, (p) => {
+          p.levels.splice(i, 1);
+          for (const a of p.anchors) if (a.level > i) a.level--;
+          if (!p.levels.length) p.anchors = [];
+        });
+        buildLevels();
+      });
+      levelsEl.appendChild(li);
+    });
+    advN.value = (h.prog && h.prog.n) || 7;
+    refreshLevels();
+  }
+
+  function refreshLevels() {
+    const h = habitById(calHabit);
+    if (!h) return;
+    const pr = progCache.get(h.id) || progress(h);
+    levelsEl.querySelectorAll('.lv').forEach((li, i) => {
+      li.classList.toggle('cur', !!pr && i === pr.level);
+      li.classList.toggle('past', !!pr && i < pr.level);
+    });
+    $('#advRow').hidden = !(h.prog && h.prog.levels && h.prog.levels.length > 1);
+    const info = $('#progInfo');
+    if (!pr) info.textContent = 'Add levels to make this habit harder over time.';
+    else if (pr.level < pr.last) info.innerHTML = `<b>Level ${pr.level + 1}</b> of ${pr.count} · ${pr.run} of ${pr.n} days to level ${pr.level + 2}`;
+    else info.innerHTML = `<b>Level ${pr.level + 1}</b> of ${pr.count} · top level`;
+  }
+
+  $('#addLevel').addEventListener('click', () => {
+    const h = habitById(calHabit);
+    if (!h) return;
+    changeProg(h, (p) => p.levels.push(''));
+    buildLevels();
+    const inputs = levelsEl.querySelectorAll('input');
+    inputs[inputs.length - 1].focus();
+  });
+  advN.addEventListener('change', () => {
+    const h = habitById(calHabit);
+    if (!h) return;
+    const v = clamp(Math.floor(+advN.value) || 7, 1, 365);
+    advN.value = v;
+    changeProg(h, (p) => { p.n = v; });
+  });
 
   // edit any past day from the calendar; balls appear/disappear to match
   function setDay(h, d) {
@@ -733,8 +909,11 @@
     for (const [k, t] of Object.entries(b.edits || {})) edits[k] = Math.max(edits[k] || 0, t);
     const created = [a.created, b.created].filter(Boolean).sort()[0];
     const settled = [a.settled, b.settled].filter(Boolean).sort().pop() || null;
+    const newer = (key) => (((a.edits || {})[`meta:${key}`] || 0) >= ((b.edits || {})[`meta:${key}`] || 0) ? a : b);
     return {
-      ...b, ...a, // name/colour/type: prefer this device's copy
+      ...b, ...a, // colour/type: prefer this device's copy
+      name: newer('name').name,
+      prog: newer('prog').prog,
       created,
       settled: (a.type || b.type) === 'quit' ? settled : null,
       done: mergeKind(a, b, 'done'),
@@ -784,7 +963,10 @@
   // compare only what matters (not ball positions), independent of key order
   function canon(v) {
     if (Array.isArray(v)) return '[' + v.map(canon).join(',') + ']';
-    if (v && typeof v === 'object') return '{' + Object.keys(v).sort().map((k) => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}';
+    if (v && typeof v === 'object') {
+      return '{' + Object.keys(v).filter((k) => v[k] !== undefined).sort()
+        .map((k) => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}';
+    }
     return JSON.stringify(v);
   }
   const norm = (data) => ({
@@ -936,6 +1118,7 @@
   /* ---------- boot ---------- */
 
   layout();
+  readRingColor();
   showDate();
   syncRows();
   restoreBalls();

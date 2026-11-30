@@ -42,10 +42,10 @@
   </aside>
 
   <div id="cal" hidden>
-    <div class="card" role="dialog" aria-labelledby="calTitle">
+    <div class="card" role="dialog" aria-label="Habit settings">
       <div class="calhead">
-        <div>
-          <h2 id="calTitle"></h2>
+        <div class="titlebox">
+          <input id="calName" maxlength="28" spellcheck="false" aria-label="Habit name" title="Rename">
           <p id="calStats"></p>
         </div>
         <div class="yr">
@@ -62,6 +62,21 @@
         </div>
       </div>
       <p class="calhint">Tap any past day to change it. The pit updates to match.</p>
+
+      <section class="prog">
+        <div class="proghead">
+          <span class="lbl">Levels</span>
+          <span id="progInfo"></span>
+        </div>
+        <ol id="levels"></ol>
+        <button id="addLevel" type="button">+ add level</button>
+        <label class="adv" id="advRow">
+          Level up after
+          <input id="advN" type="number" min="1" max="365" inputmode="numeric">
+          days in a row
+        </label>
+        <p class="calhint">The current level's name is shown in your list. Tap a number to jump to that level. Balls get one ring per level.</p>
+      </section>
     </div>
   </div>
 
