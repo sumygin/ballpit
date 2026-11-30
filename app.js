@@ -78,12 +78,38 @@
     h.edits[`${kind}:${d}`] = Date.now();
   }
 
+  const hexToRgb = (hex) => {
+    const n = parseInt(String(hex).replace('#', '').slice(0, 6), 16) || 0;
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  };
+  function hslToHex(h, s, l) {
+    s /= 100; l /= 100;
+    const k = (n) => (n + h / 30) % 12;
+    const a = s * Math.min(l, 1 - l);
+    const f = (n) => Math.round(255 * (l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1))));
+    return '#' + [f(0), f(8), f(4)].map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase();
+  }
+  // perceptual-ish colour distance ("redmean")
+  function colorDist(a, b) {
+    const [r1, g1, b1] = hexToRgb(a), [r2, g2, b2] = hexToRgb(b);
+    const rm = (r1 + r2) / 2, dr = r1 - r2, dg = g1 - g2, db = b1 - b2;
+    return Math.sqrt((2 + rm / 256) * dr * dr + 4 * dg * dg + (2 + (255 - rm) / 256) * db * db);
+  }
+
+  // the hand-picked palette first; after that, the colour furthest from everything in use
   function pickColor() {
-    const used = state.habits.map((h) => h.color);
-    const free = PALETTE.find((c) => !used.includes(c));
+    const used = state.habits.map((h) => String(h.color).toUpperCase());
+    const free = PALETTE.find((c) => !used.includes(c.toUpperCase()));
     if (free) return free;
-    const counts = PALETTE.map((c) => used.filter((u) => u === c).length);
-    return PALETTE[counts.indexOf(Math.min(...counts))];
+    let best = PALETTE[0], bestScore = -1;
+    for (let hue = 0; hue < 360; hue += 4) {
+      for (const [sat, light] of [[66, 61], [56, 67], [62, 56]]) { // same feel as the palette
+        const c = hslToHex(hue, sat, light);
+        const score = Math.min(...used.map((u) => colorDist(c, u)));
+        if (score > bestScore) { bestScore = score; best = c; }
+      }
+    }
+    return best;
   }
 
   /* ================= canvas & world ================= */
