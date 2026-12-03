@@ -558,6 +558,7 @@
       const s = streakKeep(h, t);
       return s > 0 ? `${s} day streak` : '';
     }
+    if (t < h.created) return '';
     if (h.slips[t]) return 'slipped';
     const c = cleanQuit(h, t);
     return `${c} day${c === 1 ? '' : 's'} clean`;
@@ -618,13 +619,17 @@
     };
   }
 
+  // the day the list shows; null means today. Earlier days can be viewed and edited.
+  let viewDay = null;
+  const shownDay = () => viewDay || dayKey();
+
   function syncRows() {
-    const t = dayKey();
+    const t = shownDay();
     refreshProgress();
     for (const h of state.habits) {
       let r = rows.get(h.id);
       if (!r) { r = makeRow(h); rows.set(h.id, r); list.appendChild(r.el); }
-      const filled = h.type === 'keep' ? !!h.done[t] : !h.slips[t];
+      const filled = h.type === 'keep' ? !!h.done[t] : t >= h.created && !h.slips[t];
       r.el.classList.toggle('filled', filled);
       if (r.label.textContent !== h.name) r.label.textContent = h.name;
       const pr = progCache.get(h.id);
@@ -661,6 +666,11 @@
   function toggle(id) {
     const h = habitById(id);
     if (!h) return;
+    if (viewDay) {
+      // a quit habit wasn't tracked before it was added, so there's nothing to tick
+      if (h.type === 'quit' && viewDay < h.created) return;
+      return setDay(h, viewDay);
+    }
     const t = dayKey();
     if (h.type === 'keep') {
       if (h.done[t]) { delete h.done[t]; removeBall(h.id, t); }
@@ -1122,11 +1132,33 @@
 
   let today = dayKey();
   function showDate() {
-    $('#date').textContent = logicalNow().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+    const t = dayKey(), d = shownDay();
+    const [y, m, dd] = d.split('-').map(Number);
+    const opts = { weekday: 'long', day: 'numeric', month: 'long' };
+    if (y !== new Date().getFullYear()) opts.year = 'numeric';
+    $('#date').textContent = new Date(y, m - 1, dd).toLocaleDateString(undefined, opts);
+    $('#day').classList.toggle('past', d < t);
+    $('#nextDay').disabled = d >= t;
   }
+  function goDay(n) {
+    const t = dayKey();
+    const d = n === 0 ? t : shift(shownDay(), n);
+    viewDay = d < t ? d : null;
+    showDate();
+    syncRows();
+  }
+  $('#prevDay').addEventListener('click', () => goDay(-1));
+  $('#nextDay').addEventListener('click', () => goDay(1));
+  $('#date').addEventListener('click', () => goDay(0));
+  addEventListener('keydown', (e) => {
+    if (e.target.closest('input, textarea') || !cal.hidden || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === 'ArrowLeft') goDay(-1);
+    else if (e.key === 'ArrowRight') goDay(1);
+  });
   function checkDay() {
     if (dayKey() === today) return;
     today = dayKey();
+    if (viewDay && viewDay >= today) viewDay = null;
     showDate(); settle(); syncRows();
   }
 
