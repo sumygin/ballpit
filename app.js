@@ -505,10 +505,10 @@
     const last = p.levels.length - 1;
     const anchors = [...p.anchors].sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
     const dayLevel = {};
-    let level = 0, run = 0, ai = 0, prevOk = false;
+    let level = 0, run = 0, ai = 0;
     for (let d = anchors[0].from, g = 0; d <= t && g < 20000; d = shift(d, 1), g++) {
       while (ai < anchors.length && anchors[ai].from <= d) {
-        level = clamp(anchors[ai].level | 0, 0, last); run = 0; prevOk = false; ai++;
+        level = clamp(anchors[ai].level | 0, 0, last); run = 0; ai++;
       }
       const ok = h.type === 'keep' ? !!h.done[d] : d >= h.created && !h.slips[d] && d < t;
       // today isn't over yet: an unticked keep day or an unslipped quit day can't break anything
@@ -516,12 +516,9 @@
       if (ok) {
         dayLevel[d] = level + 1;
         run++;
-        prevOk = true;
         if (run >= n && level < last) { level++; run = 0; }
       } else if (!pending) {
-        if (prevOk && level > 0) level--; // breaking a streak costs one level, not all of them
-        run = 0;
-        prevOk = false;
+        run = Math.max(0, run - 1); // a miss costs one day, never a level
       }
     }
     return { level, run, n, last, dayLevel, count: p.levels.length };
@@ -542,25 +539,27 @@
   const list = $('#list');
   const rows = new Map();
 
-  function streakKeep(h, t) {
-    let d = h.done[t] ? t : shift(t, -1), c = 0;
-    while (h.done[d] && c < 5000) { c++; d = shift(d, -1); }
-    return c;
-  }
-  function cleanQuit(h, t) {
-    let d = t, c = 0;
-    while (d >= h.created && !h.slips[d] && c < 5000) { c++; d = shift(d, -1); }
-    return c;
+  // done or clean days count +1, each missed day -1 (never below 0)
+  function streaks(h, t) {
+    let cur = 0, best = 0;
+    let d = h.type === 'keep' ? Object.keys(h.done).reduce((min, k) => (k < min ? k : min), h.created) : h.created;
+    for (let g = 0; d <= t && g < 20000; d = shift(d, 1), g++) {
+      const ok = h.type === 'keep' ? !!h.done[d] : !h.slips[d];
+      if (ok) cur++;
+      else if (h.type === 'quit' || d < t) cur = Math.max(0, cur - 1); // an unticked today can still be done
+      best = Math.max(best, cur);
+    }
+    return { cur, best };
   }
 
   function metaText(h, t) {
     if (h.type === 'keep') {
-      const s = streakKeep(h, t);
+      const s = streaks(h, t).cur;
       return s > 0 ? `${s} day streak` : '';
     }
     if (t < h.created) return '';
     if (h.slips[t]) return 'slipped';
-    const c = cleanQuit(h, t);
+    const c = streaks(h, t).cur;
     return `${c} day${c === 1 ? '' : 's'} clean`;
   }
 
@@ -741,24 +740,6 @@
     return h.slips[d] ? 'off' : 'on';
   }
 
-  function bestStreak(h, t) {
-    let best = 0, run = 0;
-    if (h.type === 'keep') {
-      let prev = null;
-      for (const d of Object.keys(h.done).sort()) {
-        run = prev && shift(prev, 1) === d ? run + 1 : 1;
-        best = Math.max(best, run);
-        prev = d;
-      }
-      return best;
-    }
-    for (let d = h.created, g = 0; d <= t && g < 20000; d = shift(d, 1), g++) {
-      run = h.slips[d] ? 0 : run + 1;
-      best = Math.max(best, run);
-    }
-    return best;
-  }
-
   function openCalendar(id) {
     calHabit = id;
     calYear = logicalNow().getFullYear();
@@ -821,10 +802,10 @@
       e.className = `c ${st}${e.dataset.d === t ? ' today' : ''}`;
       e.disabled = st === 'future';
     }
-    const cur = h.type === 'keep' ? streakKeep(h, t) : cleanQuit(h, t);
+    const { cur, best } = streaks(h, t);
     const noun = h.type === 'keep' ? 'done' : 'clean';
     $('#calStats').textContent =
-      `${count} day${count === 1 ? '' : 's'} ${noun} in ${calYear} · current streak ${cur} · best ${bestStreak(h, t)}`;
+      `${count} day${count === 1 ? '' : 's'} ${noun} in ${calYear} · current streak ${cur} · best ${best}`;
     refreshLevels();
   }
 
