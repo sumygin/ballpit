@@ -471,7 +471,8 @@
     const size = 128, half = size / 2;
     const spread = 1.4 + step * 0.22;           // glow radius, in ball radii
     const a = 0.3 + step * 0.13;                // opacity right at the ball's edge
-    const hex = (v) => color + Math.round(v * 255).toString(16).padStart(2, '0');
+    const [cr, cg, cb] = hexToRgb(color);
+    const hex = (v) => `rgba(${cr},${cg},${cb},${v})`;
     const img = document.createElement('canvas');
     img.width = img.height = size;
     const c = img.getContext('2d');
@@ -562,7 +563,7 @@
       }
       const ok = h.type === 'keep' ? !!h.done[d] : d >= h.created && !h.slips[d] && d < t;
       // today isn't over yet: an unticked keep day or an unslipped quit day can't break anything
-      const pending = !ok && d === t && !(h.type === 'quit' && h.slips[d]);
+      const pending = !ok && d === t && t === dayKey() && !(h.type === 'quit' && h.slips[d]);
       if (ok) {
         dayLevel[d] = level + 1;
         run++;
@@ -596,7 +597,7 @@
     for (let g = 0; d <= t && g < 20000; d = shift(d, 1), g++) {
       const ok = h.type === 'keep' ? !!h.done[d] : !h.slips[d];
       if (ok) cur++;
-      else if (h.type === 'quit' || d < t) cur = Math.max(0, cur - 1); // an unticked today can still be done
+      else if (h.type === 'quit' || d < t || t < dayKey()) cur = Math.max(0, cur - 1); // only an unticked today can still be done
       best = Math.max(best, cur);
     }
     return { cur, best };
@@ -712,6 +713,7 @@
     wave();
   }
 
+  // clicking a habit in the list edits the day the list is showing
   function toggle(id) {
     const h = habitById(id);
     if (!h) return;
@@ -720,6 +722,10 @@
       if (h.type === 'quit' && viewDay < h.created) return;
       return setDay(h, viewDay);
     }
+    toggleToday(h);
+  }
+
+  function toggleToday(h) {
     const t = dayKey();
     if (h.type === 'keep') {
       if (h.done[t]) { delete h.done[t]; removeBall(h.id, t); }
@@ -957,7 +963,7 @@
   function setDay(h, d) {
     const t = dayKey();
     if (d > t) return;
-    if (d === t) return toggle(h.id);
+    if (d === t) return toggleToday(h);
     if (h.type === 'keep') {
       if (h.done[d]) { delete h.done[d]; removeBall(h.id, d); }
       else { h.done[d] = true; sfx.pop(); if (!hasBall(h.id, d)) enqueue(h.id, d, 0); }
