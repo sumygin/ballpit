@@ -96,18 +96,19 @@
     return Math.sqrt((2 + rm / 256) * dr * dr + 4 * dg * dg + (2 + (255 - rm) / 256) * db * db);
   }
 
-  // the hand-picked palette first; after that, the colour furthest from everything in use
+  // the colour that stays furthest from everything already in use. The hand-picked palette
+  // gets a small head start, but a palette colour that's close to one in use loses to a distinct one.
   function pickColor() {
     const used = state.habits.map((h) => String(h.color).toUpperCase());
-    const free = PALETTE.find((c) => !used.includes(c.toUpperCase()));
-    if (free) return free;
-    let best = PALETTE[0], bestScore = -1;
+    if (!used.length) return PALETTE[0];
+    const pool = PALETTE.map((c) => ({ c, bonus: 1.2 }));
     for (let hue = 0; hue < 360; hue += 4) {
-      for (const [sat, light] of [[66, 61], [56, 67], [62, 56]]) { // same feel as the palette
-        const c = hslToHex(hue, sat, light);
-        const score = Math.min(...used.map((u) => colorDist(c, u)));
-        if (score > bestScore) { bestScore = score; best = c; }
-      }
+      for (const [sat, light] of [[66, 61], [56, 67], [62, 56]]) pool.push({ c: hslToHex(hue, sat, light), bonus: 1 });
+    }
+    let best = PALETTE[0], bestScore = -1;
+    for (const { c, bonus } of pool) {
+      const score = Math.min(...used.map((u) => colorDist(c, u))) * bonus;
+      if (score > bestScore) { bestScore = score; best = c; }
     }
     return best;
   }
@@ -193,6 +194,53 @@
     impacts.length = 0;
   }
 
+  // synthesised sounds (Web Audio): a soft pop for completing a habit, a tiny tick for ball hits
+  const sfx = (() => {
+    let ac = null, lastTick = 0;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    const ready = () => {
+      if (!AC) return null;
+      if (!ac) ac = new AC();
+      if (ac.state === 'suspended') ac.resume().catch(() => {});
+      return ac;
+    };
+    // browsers only allow audio after a tap or key press
+    for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, ready, { passive: true });
+
+    function blip(a, type, f0, f1, dur, vol, delay = 0) {
+      const t = a.currentTime + delay;
+      const o = a.createOscillator(), g = a.createGain();
+      o.type = type;
+      o.frequency.setValueAtTime(f0, t);
+      o.frequency.exponentialRampToValueAtTime(f1, t + dur * 0.8);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(vol, t + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g).connect(a.destination);
+      o.start(t);
+      o.stop(t + dur + 0.02);
+    }
+    return {
+      pop() {
+        const a = ready();
+        if (!a) return;
+        const k = 0.94 + Math.random() * 0.12;
+        blip(a, 'sine', 700 * k, 150 * k, 0.16, 0.42);        // the body of the pop
+        blip(a, 'triangle', 1500 * k, 380 * k, 0.07, 0.1);    // a little snap on top
+      },
+      tick(speed, r) {
+        if (speed < 150 || document.hidden) return;
+        const a = ready();
+        if (!a || a.state !== 'running') return;   // never queue up ticks while the context is still waking
+        const now = a.currentTime;
+        if (now - lastTick < 0.03) return;
+        lastTick = now;
+        const f = (560 * R) / r * (0.88 + Math.random() * 0.24);
+        blip(a, 'sine', f, f * 0.55, 0.06, Math.min(0.16, 0.025 + speed / 7000));
+      },
+    };
+  })();
+
   function collide() {
     const cs = Math.max(8, R * 2.6);
     grid.clear();
@@ -219,6 +267,8 @@
             const rr = rb + ro, d2 = dx * dx + dy * dy;
             if (d2 >= rr * rr || d2 < 1e-8) continue;
             const d = Math.sqrt(d2);
+            // how fast the two are closing on each other (px/s; one substep is 1/480 s)
+            sfx.tick((((b.x - b.px) - (o.x - o.px)) * dx + ((b.y - b.py) - (o.y - o.py)) * dy) / d * 480, rr / 2);
             const ov = ((rr - d) / d) * 0.8;
             const mb = rb * rb, mo = ro * ro, tot = mb + mo;
             const cb = (ov * mo) / tot, co = (ov * mb) / tot;
@@ -673,7 +723,7 @@
     const t = dayKey();
     if (h.type === 'keep') {
       if (h.done[t]) { delete h.done[t]; removeBall(h.id, t); }
-      else { h.done[t] = true; enqueue(h.id, t, 120); }
+      else { h.done[t] = true; enqueue(h.id, t, 120); sfx.pop(); }
       mark(h, 'done', t);
     } else {
       if (h.slips[t]) delete h.slips[t];
@@ -910,7 +960,7 @@
     if (d === t) return toggle(h.id);
     if (h.type === 'keep') {
       if (h.done[d]) { delete h.done[d]; removeBall(h.id, d); }
-      else { h.done[d] = true; if (!hasBall(h.id, d)) enqueue(h.id, d, 0); }
+      else { h.done[d] = true; sfx.pop(); if (!hasBall(h.id, d)) enqueue(h.id, d, 0); }
       mark(h, 'done', d);
       if (d < h.created) h.created = d;
     } else if (d < h.created) {
