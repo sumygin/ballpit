@@ -11,26 +11,39 @@ import config from './firebase-config.js';
 const FB = 'https://www.gstatic.com/firebasejs/10.12.2';
 const BACKUP_DAY = 'ballpit.lastCloudBackup';
 
+const cap = window.Capacitor;
+const native = !!(cap && cap.isNativePlatform && cap.isNativePlatform()); // the iOS app
 const api = window.ballpit;
 const btn = document.getElementById('account');
 
-if (!config.apiKey || !api) {
+if (native && !window.ballpitGoogle) {
+  console.info('Ballpit: cloud sync is off. See IOS.md to add GoogleService-Info.plist.');
+} else if (!config.apiKey || !api) {
   console.info('Ballpit: cloud sync is off. Fill in firebase-config.js to enable Google sign-in.');
 } else {
   start().catch((e) => console.error('Ballpit sync failed to start', e));
 }
 
 async function start() {
-  const [{ initializeApp }, authMod, fsMod] = await Promise.all([
+  const [{ initializeApp }, authMod, fsMod] = window.ballpitFirebase || await Promise.all([ // bundled in the iOS app
     import(`${FB}/firebase-app.js`),
     import(`${FB}/firebase-auth.js`),
     import(`${FB}/firebase-firestore.js`),
   ]);
-  const { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } = authMod;
+  const { getAuth, GoogleAuthProvider, signInWithPopup, signInWithCredential, initializeAuth, indexedDBLocalPersistence, signOut, onAuthStateChanged } = authMod;
   const { getFirestore, doc, setDoc, onSnapshot, runTransaction, serverTimestamp } = fsMod;
 
   const app = initializeApp(config);
-  const auth = getAuth(app);
+  // getAuth() hangs inside the iOS web view, so persistence is set explicitly there
+  const auth = native ? initializeAuth(app, { persistence: indexedDBLocalPersistence }) : getAuth(app);
+  const google = native ? cap.Plugins.FirebaseAuthentication : null;
+
+  // popups don't work in the app: sign in with the native Google sheet, then hand the token to Firebase
+  async function signIn() {
+    if (!native) return signInWithPopup(auth, new GoogleAuthProvider());
+    const { credential } = await google.signInWithGoogle();
+    return signInWithCredential(auth, GoogleAuthProvider.credential(credential.idToken, credential.accessToken));
+  }
   const db = getFirestore(app);
 
   let user = null;
@@ -128,21 +141,23 @@ async function start() {
 
   btn.addEventListener('click', async () => {
     try {
-      if (user) await signOut(auth);
-      else await signInWithPopup(auth, new GoogleAuthProvider());
+      if (user) {
+        if (native) await google.signOut();
+        await signOut(auth);
+      } else await signIn();
     } catch (e) {
-      if (e.code !== 'auth/popup-closed-by-user' && e.code !== 'auth/cancelled-popup-request') {
+      if (e.code !== 'auth/popup-closed-by-user' && e.code !== 'auth/cancelled-popup-request' && !/cancel/i.test(e.message)) {
         console.error(e);
         alert(`Sign-in failed: ${e.code || e.message}`);
       }
     }
   });
 
-  onAuthStateChanged(auth, async (u) => {
-    if (unsub) { unsub(); unsub = null; }
-    ready = false;
-    user = u;
-    if (!u) return render();
+  // first merge with the cloud; only after it succeeds may this device write
+  let connecting = false;
+  async function connect() {
+    if (!user || ready || connecting) return;
+    connecting = true;
     render('syncing…');
     try {
       await sync();
@@ -150,9 +165,23 @@ async function start() {
       listen();
     } catch (e) {
       console.error('Ballpit sync failed', e);
-      alert(`Could not sync with your account (${e.code || e.message}). Check the Firestore setup and rules.`);
+      const offline = !navigator.onLine || e.code === 'unavailable';  // retried when back online
+      if (!offline) alert(`Could not sync with your account (${e.code || e.message}). Check the Firestore setup and rules.`);
+    } finally {
+      connecting = false;
     }
     render();
+  }
+
+  addEventListener('online', connect);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) connect(); });
+
+  onAuthStateChanged(auth, async (u) => {
+    if (unsub) { unsub(); unsub = null; }
+    ready = false;
+    user = u;
+    if (!u) return render();
+    await connect();
   });
 
   render();

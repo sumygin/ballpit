@@ -15,6 +15,7 @@
   --chip: #f0eee9;
   --cell-off: #e6e3dc;
   --sw: 340px;
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
   --ease: cubic-bezier(.65, 0, .35, 1);
 }
 
@@ -43,6 +44,8 @@ html, body {
   -webkit-font-smoothing: antialiased;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
@@ -54,7 +57,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--muted-hover
   position: fixed;
   left: 0; top: 0; bottom: 0;
   width: var(--sw);
-  padding: 56px 40px 32px;
+  padding: calc(56px + env(safe-area-inset-top, 0px)) 40px calc(32px + var(--safe-bottom));
   display: flex;
   flex-direction: column;
   border-right: 1px solid var(--line);
@@ -333,7 +336,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--muted-hover
   z-index: 10;
   display: grid;
   place-items: center;
-  padding: 16px;
+  padding: calc(16px + env(safe-area-inset-top, 0px)) 16px calc(16px + var(--safe-bottom));
   background: color-mix(in srgb, var(--bg) 55%, transparent);
   -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(6px);
@@ -348,7 +351,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--muted-hover
   border-radius: 28px;
   padding: 28px 32px 22px;
   max-width: 100%;
-  max-height: calc(100vh - 32px);
+  max-height: calc(100vh - 32px - env(safe-area-inset-top, 0px) - var(--safe-bottom));
   overflow-y: auto;
   scrollbar-width: none;
   box-shadow: 0 24px 70px rgba(0, 0, 0, .16), 0 0 0 1px var(--line);
@@ -502,7 +505,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--muted-hover
     width: 100%;
     bottom: auto;
     max-height: 62vh;
-    padding: 28px 20px 16px;
+    padding: calc(28px + env(safe-area-inset-top, 0px)) 20px 16px;
     border-right: 0;
   }
   #brand { margin: -8px 0 20px; }

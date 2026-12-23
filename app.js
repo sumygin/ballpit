@@ -3,17 +3,36 @@
 
   /* ================= palette & helpers ================= */
 
-  const PALETTE = [
+  // the first seven habits go through the rainbow
+  const RAINBOW = [
     '#F25F5C', // red
     '#FF8C42', // orange
     '#F6BE2C', // yellow
-    '#8CC63F', // lime
     '#3BB273', // green
-    '#2EC4B6', // teal
     '#4D9DE0', // blue
     '#7768AE', // violet
     '#E15A97', // pink
-    '#C08552', // clay
+  ];
+  // after that, softer and deeper shades that don't just go round the rainbow again
+  const EXTRAS = [
+    '#86DDB5', // mint
+    '#F4A9CB', // rose
+    '#9C9A45', // olive
+    '#9E9AAB', // stone
+    '#A8D05A', // lime
+    '#B34A62', // berry
+    '#C56FD0', // orchid
+    '#5F8A52', // moss
+    '#45C4D0', // aqua
+    '#B9A0EA', // lilac
+    '#22807E', // lagoon
+    '#CFAE7E', // sand
+    '#96CDEB', // sky
+    '#A9714B', // clay
+    '#4A62A8', // denim
+    '#647A8E', // slate
+    '#F7A48E', // peach
+    '#8F4670', // plum
   ];
 
   const KEY = 'ballpit.v1';
@@ -96,21 +115,21 @@
     return Math.sqrt((2 + rm / 256) * dr * dr + 4 * dg * dg + (2 + (255 - rm) / 256) * db * db);
   }
 
-  // the colour that stays furthest from everything already in use. The hand-picked palette
-  // gets a small head start, but a palette colour that's close to one in use loses to a distinct one.
+  // next free rainbow colour, then whichever extra is furthest from everything in use.
+  // Once those run out, generate shades of any hue.
   function pickColor() {
     const used = state.habits.map((h) => String(h.color).toUpperCase());
-    if (!used.length) return PALETTE[0];
-    const pool = PALETTE.map((c) => ({ c, bonus: 1.2 }));
+    const gap = (c) => Math.min(Infinity, ...used.map((u) => colorDist(c, u)));
+    const free = RAINBOW.find((c) => gap(c) > 60);
+    if (free) return free;
+    const furthest = (pool) => pool.reduce((a, c) => (gap(c) > gap(a) ? c : a));
+    const extra = furthest(EXTRAS);
+    if (gap(extra) > 50) return extra;
+    const pool = [];
     for (let hue = 0; hue < 360; hue += 4) {
-      for (const [sat, light] of [[66, 61], [56, 67], [62, 56]]) pool.push({ c: hslToHex(hue, sat, light), bonus: 1 });
+      for (const [sat, light] of [[66, 72], [45, 62], [62, 48], [25, 55]]) pool.push(hslToHex(hue, sat, light));
     }
-    let best = PALETTE[0], bestScore = -1;
-    for (const { c, bonus } of pool) {
-      const score = Math.min(...used.map((u) => colorDist(c, u))) * bonus;
-      if (score > bestScore) { bestScore = score; best = c; }
-    }
-    return best;
+    return furthest(pool);
   }
 
   /* ================= canvas & world ================= */
@@ -128,7 +147,8 @@
     W.desktop = innerWidth >= 720;
     W.L = W.desktop ? side.getBoundingClientRect().right : 0;
     W.R = innerWidth;
-    W.floor = innerHeight;
+    // keep balls above the iPhone home indicator (0 elsewhere)
+    W.floor = innerHeight - (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-bottom')) || 0);
   }
 
   /* ================= physics ================= */
@@ -1105,7 +1125,19 @@
   });
   const sameData = (a, b) => canon(norm(a)) === canon(norm(b));
 
+  // the iOS app can't download files, so it writes one and opens the share sheet
+  async function shareFile(name, text) {
+    const { Filesystem, Share } = window.Capacitor.Plugins;
+    try {
+      const { uri } = await Filesystem.writeFile({ path: name, data: text, directory: 'CACHE', encoding: 'utf8' });
+      await Share.share({ files: [uri] });
+    } catch (e) {
+      if (!/cancel/i.test(e.message)) alert(`Export failed: ${e.message}`);
+    }
+  }
+
   $('#exportBtn').addEventListener('click', () => {
+    if (window.Capacitor?.isNativePlatform()) return shareFile(`ballpit-${dayKey()}.json`, JSON.stringify(snapshot(), null, 2));
     const blob = new Blob([JSON.stringify(snapshot(), null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
