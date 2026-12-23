@@ -561,7 +561,7 @@
       while (ai < anchors.length && anchors[ai].from <= d) {
         level = clamp(anchors[ai].level | 0, 0, last); run = 0; ai++;
       }
-      const ok = h.type === 'keep' ? !!h.done[d] : d >= h.created && !h.slips[d] && d < t;
+      const ok = h.type === 'keep' ? !!h.done[d] : d >= h.created && !h.slips[d] && d < dayKey(); // a quit day is earned once it's over
       // today isn't over yet: an unticked keep day or an unslipped quit day can't break anything
       const pending = !ok && d === t && t === dayKey() && !(h.type === 'quit' && h.slips[d]);
       if (ok) {
@@ -590,15 +590,14 @@
   const list = $('#list');
   const rows = new Map();
 
-  // keep: done days count +1, each missed day -1 (never below 0). quit: clean days since the last slip
+  // days in a row: a miss resets the streak (level progress only drops by one, see progress())
   function streaks(h, t) {
     let cur = 0, best = 0;
     let d = h.type === 'keep' ? Object.keys(h.done).reduce((min, k) => (k < min ? k : min), h.created) : h.created;
     for (let g = 0; d <= t && g < 20000; d = shift(d, 1), g++) {
       const ok = h.type === 'keep' ? !!h.done[d] : !h.slips[d];
       if (ok) cur++;
-      else if (h.type === 'quit') cur = 0;
-      else if (d < t || t < dayKey()) cur = Math.max(0, cur - 1); // only an unticked today can still be done
+      else if (h.type === 'quit' || d < t || t < dayKey()) cur = 0; // only an unticked today can still be done
       best = Math.max(best, cur);
     }
     return { cur, best };
