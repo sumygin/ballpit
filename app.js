@@ -117,8 +117,8 @@
 
   // next free rainbow colour, then whichever extra is furthest from everything in use.
   // Once those run out, generate shades of any hue.
-  function pickColor() {
-    const used = state.habits.map((h) => String(h.color).toUpperCase());
+  function pickColor(habits = state.habits) {
+    const used = habits.map((h) => String(h.color).toUpperCase());
     const gap = (c) => Math.min(Infinity, ...used.map((u) => colorDist(c, u)));
     const free = RAINBOW.find((c) => gap(c) > 60);
     if (free) return free;
@@ -130,6 +130,17 @@
       for (const [sat, light] of [[66, 72], [45, 62], [62, 48], [25, 55]]) pool.push(hslToHex(hue, sat, light));
     }
     return furthest(pool);
+  }
+
+  // one-time: give habits from before the current palette new colours, in the order they were added.
+  // The choice is kept in `recolor` too, which merging treats as final, so an old copy can't undo it.
+  function recolorOld() {
+    const done = state.habits.filter((h) => h.recolor);
+    for (const h of state.habits) {
+      if (h.recolor) continue;
+      h.color = h.recolor = pickColor(done);
+      done.push(h);
+    }
   }
 
   /* ================= canvas & world ================= */
@@ -767,6 +778,7 @@
       id: uid(), name, type, color: pickColor(), created: t,
       done: {}, slips: {}, settled: type === 'quit' ? shift(t, -1) : null,
     };
+    h.recolor = h.color;
     state.habits.push(h);
     syncRows();
     wave();
@@ -1056,8 +1068,10 @@
     const created = [a.created, b.created].filter(Boolean).sort()[0];
     const settled = [a.settled, b.settled].filter(Boolean).sort().pop() || null;
     const newer = (key) => (((a.edits || {})[`meta:${key}`] || 0) >= ((b.edits || {})[`meta:${key}`] || 0) ? a : b);
+    const recolor = b.recolor || a.recolor; // the cloud's (b) wins, so devices agree
     return {
-      ...b, ...a, // colour/type: prefer this device's copy
+      ...b, ...a, // type: prefer this device's copy
+      ...(recolor && { color: recolor, recolor }),
       name: newer('name').name,
       prog: newer('prog').prog,
       created,
@@ -1300,8 +1314,10 @@
   layout();
   readRingColor();
   showDate();
+  recolorOld();
   syncRows();
   restoreBalls();
+  save();
   R = targetR();
   settle();
   requestAnimationFrame((t) => { last = t; frame(t); });
