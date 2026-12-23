@@ -590,14 +590,15 @@
   const list = $('#list');
   const rows = new Map();
 
-  // done or clean days count +1, each missed day -1 (never below 0)
+  // keep: done days count +1, each missed day -1 (never below 0). quit: clean days since the last slip
   function streaks(h, t) {
     let cur = 0, best = 0;
     let d = h.type === 'keep' ? Object.keys(h.done).reduce((min, k) => (k < min ? k : min), h.created) : h.created;
     for (let g = 0; d <= t && g < 20000; d = shift(d, 1), g++) {
       const ok = h.type === 'keep' ? !!h.done[d] : !h.slips[d];
       if (ok) cur++;
-      else if (h.type === 'quit' || d < t || t < dayKey()) cur = Math.max(0, cur - 1); // only an unticked today can still be done
+      else if (h.type === 'quit') cur = 0;
+      else if (d < t || t < dayKey()) cur = Math.max(0, cur - 1); // only an unticked today can still be done
       best = Math.max(best, cur);
     }
     return { cur, best };
