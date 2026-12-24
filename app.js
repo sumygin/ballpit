@@ -35,7 +35,7 @@
     '#8F4670', // plum
   ];
 
-  const VERSION = '1.2.1'; // the one version number; npm run ios copies it to package.json and Xcode
+  const VERSION = '1.2.2'; // the one version number; npm run ios copies it to package.json and Xcode
   const KEY = 'ballpit.v1';
   const $ = (s) => document.querySelector(s);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -298,7 +298,11 @@
     }
   }
 
+  const AIRBORNE = 24;        // steps without touching anything (50 ms)
+  let stepNo = 0;
+
   function step() {
+    stepNo++;
     // a deep pile pulls down more gently, or its weight would squash the bottom rows
     const g = GRAV * H * H * Math.max(0.35, (W.floor - W.top) / (W.floor - lid()));
     const vmax = 3200 * H;
@@ -428,7 +432,9 @@
       if (d2 >= rr * rr || d2 < 1e-8 || apart(b, o)) continue;
       const d = Math.sqrt(d2);
       // how fast the two are closing on each other (px/s; one substep is 1/480 s)
-      sfx.tick((((b.x - b.px) - (o.x - o.px)) * dx + ((b.y - b.py) - (o.y - o.py)) * dy) / d * 480, rr / 2);
+      // only a ball that was in the air makes a sound: balls resting on each other jitter against their neighbours all the time
+      if (stepNo - b.met > AIRBORNE || stepNo - o.met > AIRBORNE) sfx.tick((((b.x - b.px) - (o.x - o.px)) * dx + ((b.y - b.py) - (o.y - o.py)) * dy) / d * 480, rr / 2);
+      b.met = o.met = stepNo;
       const ov = ((rr - d) / d) * 0.8;
       const mb = b.r * b.r, mo = o.r * o.r, tot = mb + mo;
       const cb = (ov * mo) / tot, co = (ov * mb) / tot;
@@ -447,6 +453,7 @@
       if (b.x < z.L + r) { b.x = z.L + r; b.px = b.x + vx * REST; }
       else if (b.x > z.R - r) { b.x = z.R - r; b.px = b.x + vx * REST; }
       if (b.y > W.floor - r) {
+        b.met = stepNo;
         if (b.fresh) land(b);
         b.y = W.floor - r;
         b.py = b.y + vy * REST;
@@ -504,7 +511,7 @@
     return {
       id: uid(), h, d, s, c: habit ? colorOf(habit) : '#999', o: '',
       x, y, px: x - vx * H, py: y - vy * H,
-      grow: 0, dying: false, die: 0, fresh: true, sp: 0, kickAt: 0,
+      grow: 0, dying: false, die: 0, fresh: true, sp: 0, kickAt: 0, met: 0,
     };
   }
 
