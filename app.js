@@ -726,24 +726,82 @@
     ctx.restore();
   }
 
+  /* ================= daily or weekly ================= */
+  // h.sched = [{ from: date, per: times a week }], oldest first; 7 or nothing means every day.
+  // Each entry only counts from its date on, so changing it never rewrites earlier results.
+
+  const ALWAYS = '2000-01-01';
+  const weekday = (k) => { const [y, m, d] = k.split('-').map(Number); return (new Date(y, m - 1, d).getDay() + 6) % 7; }; // Monday = 0
+  const monday = (k) => shift(k, -weekday(k));
+  function perOf(h, d) {
+    let per = 7;
+    if (h.type === 'keep' && Array.isArray(h.sched)) for (const s of h.sched) if (s.from <= d) per = s.per;
+    return per;
+  }
+
+  // call the result once per day, in order from `first`: was the week won on this day, or lost at its end?
+  function weekWalker(h, first) {
+    if (h.type !== 'keep' || !Array.isArray(h.sched) || !h.sched.length) return () => ({ weekly: false, won: false, lost: false });
+    const now = dayKey(), born = monday(h.created);
+    let mon = monday(first), wd = 0, count = 0, done = false;
+    const next = (d) => {
+      if (wd === 0) { mon = d; count = 0; done = false; }
+      if (h.done[d]) count++;
+      const per = perOf(h, d), weekly = per < 7;
+      const won = weekly && !done && count >= per;
+      if (won) done = true;
+      // the week it was added, a week the schedule changed in, and a week that isn't over can't be lost
+      const lost = weekly && wd === 6 && !done && d < now && mon !== born && !h.sched.some((s) => s.from > mon && s.from <= d);
+      wd = (wd + 1) % 7;
+      return { weekly, won, lost };
+    };
+    for (let d = mon; d < first; d = shift(d, 1)) next(d);
+    return next;
+  }
+
+  function changeSched(h, per) {
+    const t = dayKey();
+    if (h.type !== 'keep' || per === perOf(h, t)) return;
+    const before = (h.sched || []).filter((s) => s.from < t && s.from !== ALWAYS);
+    const base = (h.sched || []).find((s) => s.from === ALWAYS);
+    if (Object.keys(h.done).some((d) => d < t)) {
+      h.sched = [...(base ? [base] : []), ...before];
+      if (perOf(h, t) !== per) h.sched.push({ from: t, per });
+    } else h.sched = [{ from: ALWAYS, per }]; // nothing earlier to protect
+    mark(h, 'meta', 'sched');
+    syncRows();
+    refreshCal();
+    buildLevels();
+    touch();
+  }
+
   /* ================= levels ================= */
-  // h.prog = { levels: [names], n: days in a row to level up, anchors: [{ from: date, level }] }
+  // h.prog = { levels: [names], n: days in a row to level up, nw: the same in weeks, anchors: [{ from: date, level }] }
   // The level is worked out from the day history every time, so undo, calendar edits and sync
   // all stay consistent. Anchors mark when levels were set up or a level was picked by hand.
 
   function progress(h, t = dayKey()) {
     const p = h.prog;
     if (!p || !Array.isArray(p.levels) || !p.levels.length || !p.anchors || !p.anchors.length) return null;
-    const n = Math.max(1, Math.floor(p.n) || 7);
+    const n = Math.max(1, Math.floor(p.n) || 7), nw = Math.max(1, Math.floor(p.nw) || 4);
     const last = p.levels.length - 1;
     const anchors = [...p.anchors].sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
     const dayLevel = {};
-    let level = 0, run = 0, ai = 0;
+    let level = 0, run = 0, ai = 0, weekly = false;
+    const week = weekWalker(h, anchors[0].from);
     for (let d = anchors[0].from, g = 0; d <= t && g < 20000; d = shift(d, 1), g++) {
       while (ai < anchors.length && anchors[ai].from <= d) {
         level = clamp(anchors[ai].level | 0, 0, last); run = 0; ai++;
       }
+      const w = week(d);
+      if (w.weekly !== weekly) { weekly = w.weekly; run = 0; } // days and weeks don't add up
       const ok = h.type === 'keep' ? !!h.done[d] : d >= h.created && !h.slips[d] && d < dayKey(); // a quit day is earned once it's over
+      if (weekly) {
+        if (ok) dayLevel[d] = level + 1;
+        if (w.won) { run++; if (run >= nw && level < last) { level++; run = 0; } }
+        else if (w.lost) run = Math.max(0, run - 1); // a missed week costs one week, never a level
+        continue;
+      }
       // today isn't over yet: an unticked keep day or an unslipped quit day can't break anything
       const pending = !ok && d === t && t === dayKey() && !(h.type === 'quit' && h.slips[d]);
       if (ok) {
@@ -754,7 +812,7 @@
         run = Math.max(0, run - 1); // a miss costs one day, never a level
       }
     }
-    return { level, run, n, last, dayLevel, count: p.levels.length };
+    return { level, run, n: weekly ? nw : n, last, dayLevel, count: p.levels.length };
   }
 
   const progCache = new Map();
@@ -772,22 +830,35 @@
   const list = $('#list');
   const rows = new Map();
 
-  // days in a row: a miss resets the streak (level progress only drops by one, see progress())
+  // days (or won weeks) in a row: a miss resets the streak (level progress only drops by one, see progress())
   function streaks(h, t) {
-    let cur = 0, best = 0;
+    let cur = 0, best = 0, wk = 0, bestWk = 0, weekly = false;
     let d = h.type === 'keep' ? Object.keys(h.done).reduce((min, k) => (k < min ? k : min), h.created) : h.created;
+    const week = weekWalker(h, d);
     for (let g = 0; d <= t && g < 20000; d = shift(d, 1), g++) {
+      const w = week(d);
+      if (w.weekly && !weekly) { wk = Math.floor(cur / 7); bestWk = Math.max(bestWk, Math.floor(best / 7)); } // a daily streak carries over
+      weekly = w.weekly;
+      if (w.won) wk++;
+      else if (w.lost) wk = 0;
+      bestWk = Math.max(bestWk, wk);
       const ok = h.type === 'keep' ? !!h.done[d] : !h.slips[d];
       if (ok) cur++;
       else if (h.type === 'quit' || d < t || t < dayKey()) cur = 0; // only an unticked today can still be done
       best = Math.max(best, cur);
     }
-    return { cur, best };
+    return weekly ? { cur: wk, best: bestWk, weekly } : { cur, best, weekly };
   }
 
   function metaText(h, t) {
     if (h.type === 'keep') {
-      const s = streaks(h, t).cur;
+      const s = streaks(h, t).cur, per = perOf(h, t);
+      if (per < 7) {
+        const mon = monday(t);
+        let n = 0;
+        for (let i = 0; i < 7; i++) { const d = shift(mon, i); if (d <= t && h.done[d]) n++; }
+        return `${n}/${per} ${mon === monday(dayKey()) ? 'this' : 'that'} week${s > 0 ? ` · ${s} week streak` : ''}`;
+      }
       return s > 0 ? `${s} day streak` : '';
     }
     if (t < h.created) return '';
@@ -991,13 +1062,14 @@
     touch();
   }
 
-  function addHabit(name, type) {
+  function addHabit(name, type, per = 7) {
     const t = dayKey();
     const h = {
       id: uid(), name, type, color: pickColor(), created: t,
       done: {}, slips: {}, settled: type === 'quit' ? shift(t, -1) : null,
     };
     h.recolor = h.color;
+    if (type === 'keep' && per < 7) { h.sched = [{ from: ALWAYS, per }]; mark(h, 'meta', 'sched'); }
     state.habits.push(h);
     syncRows();
     wave();
@@ -1110,10 +1182,10 @@
       e.className = `c ${st}${e.dataset.d === t ? ' today' : ''}`;
       e.disabled = st === 'future';
     }
-    const { cur, best } = streaks(h, t);
+    const { cur, best, weekly } = streaks(h, t);
     const noun = h.type === 'keep' ? 'done' : 'clean';
     $('#calStats').textContent =
-      `${count} day${count === 1 ? '' : 's'} ${noun} in ${calYear} · current streak ${cur} · best ${best}`;
+      `${count} day${count === 1 ? '' : 's'} ${noun} in ${calYear} · current streak ${cur} · best ${best}${weekly ? ' weeks' : ''}`;
     refreshLevels();
   }
 
@@ -1176,7 +1248,11 @@
       });
       levelsEl.appendChild(li);
     });
-    advN.value = (h.prog && h.prog.n) || 7;
+    const weekly = perOf(h, dayKey()) < 7;
+    advN.value = (h.prog && (weekly ? h.prog.nw : h.prog.n)) || (weekly ? 4 : 7);
+    $('#advUnit').textContent = weekly ? 'weeks in a row' : 'days in a row';
+    $('#freqRow').hidden = h.type !== 'keep';
+    $('#calFreq').value = perOf(h, dayKey());
     refreshLevels();
   }
 
@@ -1206,10 +1282,12 @@
   advN.addEventListener('change', () => {
     const h = habitById(calHabit);
     if (!h) return;
-    const v = clamp(Math.floor(+advN.value) || 7, 1, 365);
+    const weekly = perOf(h, dayKey()) < 7;
+    const v = clamp(Math.floor(+advN.value) || (weekly ? 4 : 7), 1, 365);
     advN.value = v;
-    changeProg(h, (p) => { p.n = v; });
+    changeProg(h, (p) => { p[weekly ? 'nw' : 'n'] = v; });
   });
+  $('#calFreq').addEventListener('change', (e) => { const h = habitById(calHabit); if (h) changeSched(h, +e.target.value); });
 
   // edit any past day from the calendar; balls appear/disappear to match
   function setDay(h, d) {
@@ -1295,6 +1373,7 @@
       ...(recolor && { color: recolor, recolor }),
       name: newer('name').name,
       prog: newer('prog').prog,
+      sched: newer('sched').sched,
       created,
       settled: (a.type || b.type) === 'quit' ? settled : null,
       done: mergeKind(a, b, 'done'),
@@ -1344,12 +1423,12 @@
 
   /* ---------- add form ---------- */
 
-  const addBtn = $('#addBtn'), form = $('#form'), inp = $('#inp');
+  const addBtn = $('#addBtn'), form = $('#form'), inp = $('#inp'), freq = $('#freq');
   let newType = 'keep';
 
   function openForm() {
     addBtn.hidden = true; form.hidden = false;
-    inp.value = ''; inp.focus();
+    inp.value = ''; freq.value = 7; inp.focus();
   }
   function closeForm() {
     form.hidden = true; addBtn.hidden = false;
@@ -1359,6 +1438,7 @@
   form.querySelectorAll('.seg button').forEach((b) =>
     b.addEventListener('click', () => {
       newType = b.dataset.t;
+      freq.hidden = newType === 'quit';
       form.querySelectorAll('.seg button').forEach((x) => x.classList.toggle('on', x === b));
       inp.focus();
     })
@@ -1367,7 +1447,7 @@
     e.preventDefault();
     const name = inp.value.trim();
     if (!name) return;
-    addHabit(name, newType);
+    addHabit(name, newType, +freq.value);
     inp.value = '';
     closeForm();
   });

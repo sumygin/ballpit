@@ -310,6 +310,21 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--muted-hover
   box-shadow: inset 0 0 0 1px var(--line);
   transition: background .2s ease, color .2s ease;
 }
+#freq, #calFreq {
+  appearance: none; -webkit-appearance: none;
+  font: inherit; font-size: 12px;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  padding: 6px 11px;
+  border: 0; border-radius: 999px;
+  color: var(--soft);
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--line);
+  cursor: pointer;
+}
+#freq { margin-left: auto; }
+#freq[hidden] { display: none; }
+#calFreq { background: var(--chip); color: var(--ink); box-shadow: none; }
 .seg button.on { background: var(--ink); color: var(--bg); box-shadow: none; }
 
 #tools {
