@@ -30,11 +30,25 @@ service cloud.firestore {
     match /users/{uid}/backups/{day} {
       allow read, write: if request.auth != null && request.auth.uid == uid;
     }
+
+    // friends: your list is private; your ball counts are readable by the people on it
+    match /friends/{email} {
+      allow read, write: if request.auth != null && request.auth.token.email_verified
+                         && request.auth.token.email.lower() == email;
+    }
+    match /shared/{email} {
+      allow write: if request.auth != null && request.auth.token.email_verified
+                   && request.auth.token.email.lower() == email;
+      allow read: if request.auth != null && request.auth.token.email_verified
+                  && (request.auth.token.email.lower() == email
+                      || request.auth.token.email.lower()
+                         in get(/databases/$(database)/documents/friends/$(email)).data.list);
+    }
   }
 }
 ```
 
-These rules let each signed-in person read and write only their own document and its daily backups.
+These rules let each signed-in person read and write only their own documents. The one exception: people on your friends list can read your name and ball counts.
 
 ## 5. Run it over http (not file://)
 Google sign-in doesn't work when you open `index.html` straight from disk. Serve the folder instead:

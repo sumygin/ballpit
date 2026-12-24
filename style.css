@@ -330,7 +330,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--muted-hover
 
 /* ---------- calendar ---------- */
 
-#cal {
+#cal, .overlay {
   position: fixed;
   inset: 0;
   z-index: 10;
@@ -343,8 +343,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--muted-hover
   opacity: 0;
   transition: opacity .28s ease;
 }
-#cal[hidden] { display: none; }
-#cal.open { opacity: 1; }
+#cal[hidden], .overlay[hidden] { display: none; }
+#cal.open, .overlay.open { opacity: 1; }
 
 .card {
   background: var(--card);
@@ -358,7 +358,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--muted-hover
   transform: translateY(10px) scale(.985);
   transition: transform .38s var(--ease);
 }
-#cal.open .card { transform: none; }
+#cal.open .card, .overlay.open .card { transform: none; }
 
 .calhead { display: flex; align-items: center; gap: 14px; margin-bottom: 26px; }
 .titlebox { min-width: 0; flex: 1; }
@@ -497,6 +497,27 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--muted-hover
 }
 #advN::-webkit-inner-spin-button, #advN::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 #advN:focus { box-shadow: inset 0 0 0 1.5px var(--c); }
+
+/* ---------- friends ---------- */
+
+#fr .card { width: 340px; padding: 22px 22px 18px; }
+.frhead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.frhead .lbl { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--soft); }
+#frClose { width: 28px; height: 28px; border-radius: 50%; font-size: 13px; color: var(--soft); }
+#frList { list-style: none; margin: 14px 0; display: flex; flex-direction: column; }
+#frList li { display: flex; align-items: center; gap: 10px; }
+#frList label { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; padding: 7px 0; font-size: 15px; cursor: pointer; }
+#frList label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#frList i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+#frList small { font-size: 11px; color: var(--soft); flex: none; }
+#frList input { accent-color: var(--soft); margin-left: auto; flex: none; }
+#frList button { font-size: 12px; color: var(--soft); opacity: .5; padding: 6px; }
+#frList button.confirm { color: #e5484d; opacity: 1; }
+#frEmail {
+  width: 100%; font: inherit; font-size: 16px; color: var(--ink);
+  background: var(--chip); border: 0; outline: none; border-radius: 10px; padding: 9px 12px; user-select: text; -webkit-user-select: text;
+}
+.frnote { margin-top: 10px; font-size: 11px; line-height: 1.5; color: var(--soft); }
 
 /* ---------- small screens: list on top, pit underneath ---------- */
 

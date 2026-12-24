@@ -1,0 +1,23 @@
+{
+  "name": "ballpit",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build:app": "node scripts/build.mjs",
+    "ios": "npm run build:app && cap sync ios",
+    "open": "cap open ios",
+    "google": "node scripts/add-google-plist.mjs"
+  },
+  "dependencies": {
+    "@capacitor-firebase/authentication": "^9.0.0",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/ios": "^9.2.1",
+    "@capacitor/share": "^9.0.3",
+    "firebase": "^13.5.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.1",
+    "esbuild": "^0.28.2"
+  }
+}

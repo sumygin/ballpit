@@ -39,6 +39,7 @@
       <button id="exportBtn" type="button">export</button>
       <button id="importBtn" type="button">import</button>
       <input id="importFile" type="file" accept="application/json,.json" hidden>
+      <button id="friendsBtn" type="button" hidden>friends</button>
       <button id="account" type="button" hidden></button>
     </div>
   </aside>
@@ -77,6 +78,25 @@
           days in a row
         </label>
       </section>
+    </div>
+  </div>
+
+  <div id="fr" class="overlay" hidden>
+    <div class="card" role="dialog" aria-label="Friends">
+      <div class="frhead">
+        <span class="lbl">Friends</span>
+        <button id="frClose" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="seg" id="frView">
+        <button type="button" data-v="mine">mine</button>
+        <button type="button" data-v="all">together</button>
+        <button type="button" data-v="split">split</button>
+      </div>
+      <ul id="frList"></ul>
+      <form id="frForm" autocomplete="off">
+        <input id="frEmail" type="email" placeholder="Add friend by Google email" autocapitalize="none" spellcheck="false" required>
+      </form>
+      <p class="frnote">You both add each other. Friends see your ball counts, never habit names.</p>
     </div>
   </div>
 

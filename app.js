@@ -73,10 +73,11 @@
   const habitById = (id) => state.habits.find((h) => h.id === id);
 
   function save() {
-    const pitW = W.R - W.L || 1;
+    const z = zones.get('') || W;
+    const pitW = z.R - z.L || 1;
     const live = balls
-      .filter((b) => !b.dying)
-      .map((b) => ({ id: b.id, h: b.h, d: b.d, s: b.s, fx: (b.x - W.L) / pitW, fy: W.floor - b.y }));
+      .filter((b) => !b.dying && !b.o) // friends' balls are never saved
+      .map((b) => ({ id: b.id, h: b.h, d: b.d, s: b.s, fx: (b.x - z.L) / pitW, fy: W.floor - b.y }));
     // balls waiting to be dropped are persisted too, so a reload never loses them
     const pending = queue.map((q) => ({ id: uid(), h: q.h, d: q.d, s: q.s, fx: Math.random(), fy: W.floor + 60 }));
     state.balls = live.concat(pending);
@@ -143,6 +144,28 @@
     }
   }
 
+  /* ================= friends: who is in the pit, and in what colour ================= */
+
+  let view = 'mine';          // 'mine' | 'all' (one shared pit) | 'split' (a pit each)
+  let friends = [];           // selected friends: { id, name, slot, balls: [count per habit] }
+  const HUES = [4, 210, 135, 42, 275, 320, 180, 90]; // slot 0 is you
+  const TONES = [62, 48, 75, 40, 69, 55, 81, 44];
+  // one hue per person, one shade of it per habit
+  const shade = (slot, i) => hslToHex(HUES[slot % HUES.length], 68, TONES[i % TONES.length]);
+  const colorOf = (h) => (view === 'mine' ? h.color : shade(0, state.habits.indexOf(h)));
+  const zones = new Map();    // split view: owner -> { L, R }; '' is you
+
+  const zoneOf = (b) => zones.get(b.o) || W;
+  const apart = (a, b) => view === 'split' && a.o !== b.o;
+
+  function layoutZones() {
+    zones.clear();
+    if (view !== 'split') return;
+    const owners = ['', ...friends.map((f) => f.id)];
+    const w = (W.R - W.L) / owners.length;
+    owners.forEach((o, i) => zones.set(o, { L: W.L + i * w, R: W.L + (i + 1) * w }));
+  }
+
   /* ================= canvas & world ================= */
 
   const canvas = $('#pit');
@@ -160,6 +183,7 @@
     W.R = innerWidth;
     // keep balls above the iPhone home indicator (0 elsewhere)
     W.floor = innerHeight - (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-bottom')) || 0);
+    layoutZones();
   }
 
   /* ================= physics ================= */
@@ -185,8 +209,15 @@
   };
 
   function targetR() {
-    const n = Math.max(1, balls.filter((b) => !b.dying).length + queue.length);
-    const area = Math.max(1, (W.R - W.L) * W.floor);
+    let n = Math.max(1, balls.filter((b) => !b.dying).length + queue.length);
+    let width = W.R - W.L;
+    if (view === 'split') { // size for the fullest pit
+      const per = new Map([['', queue.length]]);
+      for (const b of balls) if (!b.dying) per.set(b.o, (per.get(b.o) || 0) + 1);
+      n = Math.max(1, ...per.values());
+      width /= zones.size || 1;
+    }
+    const area = Math.max(1, width * W.floor);
     const maxR = clamp((W.R - W.L) / 34, 11, 24);
     return clamp(Math.sqrt((0.5 * area) / (n * Math.PI * 1.04)), 4, maxR);
   }
@@ -293,6 +324,7 @@
           for (const j of a) {
             if (j <= i) continue;
             const o = balls[j];
+            if (apart(b, o)) continue;
             const ro = radius(o);
             const dx = o.x - b.x, dy = o.y - b.y;
             const rr = rb + ro, d2 = dx * dx + dy * dy;
@@ -317,8 +349,9 @@
     for (const b of balls) {
       const r = radius(b);
       const vx = b.x - b.px, vy = b.y - b.py;
-      if (b.x < W.L + r) { b.x = W.L + r; b.px = b.x + vx * REST; }
-      else if (b.x > W.R - r) { b.x = W.R - r; b.px = b.x + vx * REST; }
+      const z = zoneOf(b);
+      if (b.x < z.L + r) { b.x = z.L + r; b.px = b.x + vx * REST; }
+      else if (b.x > z.R - r) { b.x = z.R - r; b.px = b.x + vx * REST; }
       if (b.y > W.floor - r) {
         if (b.fresh) land(b);
         b.y = W.floor - r;
@@ -339,7 +372,7 @@
     const k = Math.min(1, sp / 1100);
     const reach = R * 9;
     for (const o of balls) {
-      if (o === src) continue;
+      if (o === src || apart(o, src)) continue;
       const dx = o.x - x, dy = o.y - y;
       const d = Math.hypot(dx, dy);
       if (d > reach || d < 0.01) continue;
@@ -361,7 +394,7 @@
   function makeBall(h, d, s, x, y, vx = 0, vy = 0) {
     const habit = habitById(h);
     return {
-      id: uid(), h, d, s, c: habit ? habit.color : '#999',
+      id: uid(), h, d, s, c: habit ? colorOf(habit) : '#999', o: '',
       x, y, px: x - vx * H, py: y - vy * H,
       grow: 0, dying: false, die: 0, fresh: true, sp: 0, kickAt: 0,
     };
@@ -400,6 +433,8 @@
       x = W.L + r + Math.random() * (W.R - W.L - 2 * r);
       y = -r * 2; vx = 0; vy = 0;
     }
+    const z = zones.get('') || W;
+    x = clamp(x, z.L + r, z.R - r);
     const b = makeBall(q.h, q.d, q.s, x, y, vx, vy);
     balls.push(b);
     effects.push({ x, y, c: b.c, t: 0, r0: r });
@@ -452,6 +487,65 @@
       }
     }
     save(); // handing out balls is automatic, not an edit, so it never makes old data look new
+  }
+
+  // add or remove friends' balls so the pit matches what they have now
+  function syncFriendBalls() {
+    const want = new Map();
+    if (view !== 'mine') {
+      for (const f of friends) f.balls.forEach((n, i) => want.set(`${f.id}#${i}`, { f, n: Math.min(n, 1500), i }));
+    }
+    const have = new Map();
+    balls = balls.filter((b) => !b.o || want.has(b.h));
+    for (const b of balls) if (b.o && !b.dying) have.set(b.h, [...(have.get(b.h) || []), b]);
+    for (const [key, { f, n, i }] of want) {
+      const mine = have.get(key) || [];
+      for (let k = n; k < mine.length; k++) mine[k].dying = true;
+      for (let k = mine.length; k < n; k++) {
+        const z = zones.get(f.id) || W;
+        const b = makeBall(key, k, 0.86 + Math.random() * 0.28, z.L + Math.random() * (z.R - z.L), -Math.random() * W.floor);
+        b.o = f.id; b.c = shade(f.slot, i); b.fresh = false;
+        balls.push(b);
+      }
+    }
+  }
+
+  function setPit(nextView, nextFriends) {
+    const before = `${view} ${friends.map((f) => f.id)}`;
+    view = nextFriends.length ? nextView : 'mine';
+    friends = nextFriends;
+    layoutZones();
+    syncFriendBalls();
+    for (const b of balls) {
+      if (b.o) { const f = friends.find((x) => x.id === b.o); if (f) b.c = shade(f.slot, +b.h.split('#').pop()); }
+      else { const h = habitById(b.h); if (h) b.c = colorOf(h); }
+    }
+    for (const [id, r] of rows) { const h = habitById(id); if (h) r.el.style.setProperty('--c', colorOf(h)); }
+    if (before === `${view} ${friends.map((f) => f.id)}`) return;
+    R = targetR();
+    for (const b of balls) { // walls moved: drop everything into its new place
+      const z = zoneOf(b), r = radius(b);
+      b.x = b.px = z.L + r + Math.random() * Math.max(0, z.R - z.L - 2 * r);
+      b.y = b.py = W.floor - r - Math.random() * W.floor * 0.7;
+    }
+  }
+
+  // split view: a hairline between pits and a name over each
+  function drawZones() {
+    if (view !== 'split') return;
+    const top = W.desktop ? 32 : side.getBoundingClientRect().bottom + 16;
+    const soft = getComputedStyle(side).getPropertyValue('--soft');
+    ctx.fillStyle = ctx.strokeStyle = soft;
+    ctx.font = '12px -apple-system, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    for (const [o, z] of zones) {
+      const f = friends.find((x) => x.id === o);
+      ctx.fillText(f ? f.name : 'you', (z.L + z.R) / 2, top, z.R - z.L - 8);
+      if (!o) continue;
+      ctx.globalAlpha = 0.25;
+      ctx.beginPath(); ctx.moveTo(z.L, top - 12); ctx.lineTo(z.L, W.floor); ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
   }
 
   /* ================= loop ================= */
@@ -527,6 +621,7 @@
   function draw() {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, innerWidth, innerHeight);
+    drawZones();
 
     for (const e of effects) {
       const k = 1 - Math.pow(1 - e.t, 3);
@@ -712,6 +807,7 @@
       if (!r) { r = makeRow(h); rows.set(h.id, r); list.appendChild(r.el); }
       const filled = h.type === 'keep' ? !!h.done[t] : t >= h.created && !h.slips[t];
       r.el.classList.toggle('filled', filled);
+      r.el.style.setProperty('--c', colorOf(h));
       if (r.label.textContent !== h.name) r.label.textContent = h.name;
       const pr = progCache.get(h.id);
       r.el.classList.toggle('leveled', !!pr);
@@ -811,6 +907,7 @@
     rows.clear();
     syncRows();
     restoreBalls();
+    syncFriendBalls();
     R = targetR();
     settle();
     save();
@@ -1234,7 +1331,7 @@
   $('#nextDay').addEventListener('click', () => goDay(1));
   $('#date').addEventListener('click', () => goDay(0));
   addEventListener('keydown', (e) => {
-    if (e.target.closest('input, textarea') || !cal.hidden || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.target.closest('input, textarea') || !cal.hidden || document.querySelector('#fr:not([hidden])') || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === 'ArrowLeft') goDay(-1);
     else if (e.key === 'ArrowRight') goDay(1);
   });
@@ -1274,6 +1371,8 @@
     },
     // used by sync.js
     getData: snapshot,
+    pit: setPit,
+    shade,
     replace: replaceAll,
     merge: mergeData,
     same: sameData,

@@ -11,6 +11,8 @@ import config from './firebase-config.js';
 const FB = 'https://www.gstatic.com/firebasejs/10.12.2';
 const BACKUP_DAY = 'ballpit.lastCloudBackup';
 
+import { startFriends } from './friends.js';
+
 const cap = window.Capacitor;
 const native = !!(cap && cap.isNativePlatform && cap.isNativePlatform()); // the iOS app
 const api = window.ballpit;
@@ -52,6 +54,7 @@ async function start() {
   let timer = 0;
   let running = null;
   let again = false;
+  let social = null;      // friends menu, while signed in
 
   const ref = () => doc(db, 'users', user.uid);
   const parse = (snap) => (snap.exists() ? JSON.parse(snap.data().data) : null);
@@ -103,6 +106,7 @@ async function start() {
     });
     if (before && !api.same(merged, before)) backup(before);
     applyLocally(merged);
+    social?.publish();
   }
 
   // one sync at a time; changes made during a sync trigger one more pass
@@ -132,6 +136,7 @@ async function start() {
       const merged = api.merge(now, remote);
       if (!api.same(merged, now)) api.replace(merged);   // another device added something
       if (!api.same(merged, remote)) syncSoon();         // we have something the cloud lacks
+      social?.publish();
     });
   }
 
@@ -163,6 +168,7 @@ async function start() {
       await sync();
       ready = true;
       listen();
+      social = startFriends({ db, fs: fsMod, user, api });
     } catch (e) {
       console.error('Ballpit sync failed', e);
       const offline = !navigator.onLine || e.code === 'unavailable';  // retried when back online
@@ -178,6 +184,8 @@ async function start() {
 
   onAuthStateChanged(auth, async (u) => {
     if (unsub) { unsub(); unsub = null; }
+    social?.stop();
+    social = null;
     ready = false;
     user = u;
     if (!u) return render();
