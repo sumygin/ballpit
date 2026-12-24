@@ -35,6 +35,7 @@
     '#8F4670', // plum
   ];
 
+  const VERSION = '1.1.0'; // the one version number; npm run ios copies it to package.json and Xcode
   const KEY = 'ballpit.v1';
   const $ = (s) => document.querySelector(s);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -72,7 +73,9 @@
   const state = load();
   const habitById = (id) => state.habits.find((h) => h.id === id);
 
+  let erased = false;
   function save() {
+    if (erased) return; // leaving the page must not write it all back
     const z = zones.get('') || W;
     const pitW = z.R - z.L || 1;
     const live = balls
@@ -1636,6 +1639,13 @@
     },
     // used by sync.js
     getData: () => ({ ...snapshot(), balls: undefined }),
+    // forget everything on this device (after deleting the account)
+    async erase() {
+      erased = true;
+      if (notes) await notes.cancel({ notifications: [{ id: 1 }] }).catch(() => {});
+      for (const k of Object.keys(localStorage)) if (k.startsWith('ballpit.')) localStorage.removeItem(k);
+      location.reload();
+    },
     // balls per habit for each year, for friends
     counts() {
       const years = {};
@@ -1683,6 +1693,7 @@
 
   /* ---------- boot ---------- */
 
+  $('#version').textContent = `v${VERSION}`;
   layout();
   readRingColor();
   showDate();

@@ -357,6 +357,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--muted-hover
 #tools button:hover { color: var(--ink); }
 #tools button[hidden] { display: none; }
 #account { margin-left: auto; }
+#version { font-size: 10px; line-height: 18px; color: var(--soft); opacity: .6; }
+#account[hidden] + #version { margin-left: auto; }
 
 /* ---------- year scrollbar ---------- */
 
@@ -572,7 +574,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--muted-hover
 
 /* ---------- friends ---------- */
 
-#fr .card, #remind .card { width: 340px; padding: 22px 22px 18px; }
+#fr .card, #remind .card, #acct .card { width: 340px; padding: 22px 22px 18px; }
 .frhead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .frhead .lbl { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--soft); }
 #frClose, .x { width: 28px; height: 28px; border-radius: 50%; font-size: 13px; color: var(--soft); }
@@ -589,6 +591,12 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--muted-hover
   width: 100%; font: inherit; font-size: 16px; color: var(--ink);
   background: var(--chip); border: 0; outline: none; border-radius: 10px; padding: 9px 12px; user-select: text; -webkit-user-select: text;
 }
+#acctMsg { margin: 8px 0 18px; font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.acctbtns { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
+.acctbtns button { font-size: 14px; padding: 8px 14px; border-radius: 999px; background: var(--chip); }
+.acctbtns button:disabled { opacity: .4; cursor: default; }
+#acctYes { color: #e5484d; }
+
 .setrow { display: flex; align-items: center; justify-content: space-between; min-height: 40px; font-size: 15px; }
 .setrow input { accent-color: var(--soft); }
 .setrow input[type=time] { font: inherit; font-size: 16px; color: var(--ink); background: var(--chip); border: 0; border-radius: 10px; padding: 6px 10px; }

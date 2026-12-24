@@ -42,6 +42,7 @@
       <button id="soundBtn" type="button"></button>
       <button id="remindBtn" type="button" hidden></button>
       <button id="account" type="button" hidden></button>
+      <span id="version"></span>
     </div>
 
     <div id="years" role="slider" tabindex="0" aria-label="Year" hidden>
@@ -108,6 +109,20 @@
         <input id="frEmail" type="email" placeholder="Add friend by Google email" autocapitalize="none" spellcheck="false" required>
       </form>
       <p class="frnote">You both add each other. Friends see your ball counts, never habit names.</p>
+    </div>
+  </div>
+
+  <div id="acct" class="overlay" hidden>
+    <div class="card" role="dialog" aria-label="Account">
+      <div class="frhead">
+        <span class="lbl">Account</span>
+        <button id="acctClose" class="x" type="button" aria-label="Close">✕</button>
+      </div>
+      <p id="acctMsg" role="status"></p>
+      <div class="acctbtns">
+        <button id="acctNo" type="button"></button>
+        <button id="acctYes" type="button"></button>
+      </div>
     </div>
   </div>
 
