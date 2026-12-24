@@ -26,5 +26,4 @@ The sign-in button stays hidden in the app until this is done.
 
 - **After changing the web code:** `npm run ios`, then **Run**.
 - **Free Apple ID:** the app stops opening after 7 days. Press **Run** again; your data stays.
-- **Deleting the app deletes its data** unless you're signed in (or used **export**).
-- **Moving habits over without sign-in:** **export** on the computer, AirDrop the file, **import** on the phone.
+- **Deleting the app deletes its data** unless you're signed in.

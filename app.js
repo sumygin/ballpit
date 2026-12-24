@@ -1135,7 +1135,7 @@
   cal.addEventListener('pointerdown', (e) => { if (e.target === cal) closeCalendar(); });
   addEventListener('keydown', (e) => { if (e.key === 'Escape') closeCalendar(); });
 
-  /* ================= export / import ================= */
+  /* ================= a copy of everything ================= */
 
   function snapshot() {
     save();
@@ -1242,44 +1242,6 @@
     d: data.deleted || {},
   });
   const sameData = (a, b) => canon(norm(a)) === canon(norm(b));
-
-  // the iOS app can't download files, so it writes one and opens the share sheet
-  async function shareFile(name, text) {
-    const { Filesystem, Share } = window.Capacitor.Plugins;
-    try {
-      const { uri } = await Filesystem.writeFile({ path: name, data: text, directory: 'CACHE', encoding: 'utf8' });
-      await Share.share({ files: [uri] });
-    } catch (e) {
-      if (!/cancel/i.test(e.message)) alert(`Export failed: ${e.message}`);
-    }
-  }
-
-  $('#exportBtn').addEventListener('click', () => {
-    if (window.Capacitor?.isNativePlatform()) return shareFile(`ballpit-${dayKey()}.json`, JSON.stringify(snapshot(), null, 2));
-    const blob = new Blob([JSON.stringify(snapshot(), null, 2)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `ballpit-${dayKey()}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  });
-
-  const importFile = $('#importFile');
-  $('#importBtn').addEventListener('click', () => importFile.click());
-  importFile.addEventListener('change', async () => {
-    const f = importFile.files[0];
-    importFile.value = '';
-    if (!f) return;
-    try {
-      const obj = JSON.parse(await f.text());
-      if (!obj || !Array.isArray(obj.habits)) throw new Error();
-      if (state.habits.length && !confirm(`Replace your ${state.habits.length} habit(s) with the ${obj.habits.length} in this file?`)) return;
-      replaceAll(obj);
-      touch();
-    } catch (e) {
-      alert("That file doesn't look like a Ballpit export.");
-    }
-  });
 
   /* ---------- add form ---------- */
 
