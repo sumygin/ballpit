@@ -35,7 +35,7 @@
     '#8F4670', // plum
   ];
 
-  const VERSION = '1.1.1'; // the one version number; npm run ios copies it to package.json and Xcode
+  const VERSION = '1.2.0'; // the one version number; npm run ios copies it to package.json and Xcode
   const KEY = 'ballpit.v1';
   const $ = (s) => document.querySelector(s);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -64,7 +64,7 @@
     try {
       const s = JSON.parse(localStorage.getItem(KEY));
       if (s && Array.isArray(s.habits)) {
-        return { habits: s.habits, balls: Array.isArray(s.balls) ? s.balls : [], deleted: s.deleted || {}, updatedAt: s.updatedAt || 0 };
+        return { habits: s.habits, balls: Array.isArray(s.balls) ? s.balls : [], deleted: s.deleted || {}, updatedAt: s.updatedAt || 0, ballR: s.ballR };
       }
     } catch (e) { /* ignore */ }
     return { habits: [], balls: [], deleted: {}, updatedAt: 0 };
@@ -83,6 +83,7 @@
       .map((b) => ({ id: b.id, h: b.h, d: b.d, s: b.s, fx: (b.x - z.L) / pitW, fy: W.floor - b.y }));
     // only where this year's balls lie on this device; which balls exist always comes from the history
     state.balls = live;
+    state.ballR = R; // a pile saved with smaller balls was lower
     try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* storage full / blocked */ }
   }
 
@@ -174,7 +175,7 @@
   const ctx = canvas.getContext('2d');
   const side = $('#side');
   let dpr = 1;
-  const W = { L: 0, R: 0, top: 0, floor: 0, desktop: true };
+  const W = { L: 0, R: 0, top: 0, floor: 0, extra: 0, desktop: true }; // extra: how far the pit goes on above the screen
 
   function layout() {
     dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -211,6 +212,7 @@
     year = y;
     balls = balls.filter((b) => b.o);
     queue.length = 0;
+    cam = camV = 0; camUp = false;
     state.balls = [];
     restoreBalls();
     syncFriendBalls();
@@ -247,22 +249,58 @@
     for (const b of balls) { b.r = radius(b); if (b.r > biggest) biggest = b.r; }
   }
 
-  function targetR() {
-    let n = Math.max(1, balls.filter((b) => !b.dying).length + queue.length);
+  function targetR(coming = 0) {
+    let n = Math.max(1, balls.filter((b) => !b.dying).length + queue.length + coming);
     let width = W.R - W.L;
     if (view === 'split') { // size for the fullest pit
-      const per = new Map([['', queue.length]]);
+      const per = new Map([['', queue.length + coming]]);
       for (const b of balls) if (!b.dying) per.set(b.o, (per.get(b.o) || 0) + 1);
       n = Math.max(1, ...per.values());
       width /= zones.size || 1;
     }
     const area = Math.max(1, width * (W.floor - W.top));
     const maxR = clamp((W.R - W.L) / 34, 11, 24);
-    return clamp(Math.sqrt((0.5 * area) / (n * Math.PI * 1.04)), W.desktop ? 4 : 2, maxR);
+    crowd = n / width;
+    return clamp(Math.sqrt((0.5 * area) / (n * Math.PI * 1.04)), MIN_R, maxR);
+  }
+
+  /* ---------- a full pit goes on above the screen: scroll up to see it ---------- */
+
+  const MIN_R = 8;            // balls stop shrinking here and pile up instead
+  let crowd = 0;              // balls per pixel of width in the fullest pit
+  let cam = 0, camV = 0, camUp = false; // how far up we are looking, its speed, and whether to glide to the top
+  const lid = () => W.top - W.extra;
+
+  function measurePit() {
+    const view = W.floor - W.top, pile = (crowd * Math.PI * R * R * 1.02) / 0.8;
+    W.extra = Math.max(0, pile - view * 0.75);
+  }
+  // how far up the view may go: just past where the pile really ends (looked up a few times a second)
+  let reach = 0, reachTo = 0, reachAt = 0;
+  function moveCam(dt) {
+    measurePit();
+    reachAt -= dt;
+    if (!W.extra) reachTo = 0;
+    else if (reachAt <= 0) {
+      reachAt = 0.25;
+      const ys = Float64Array.from(balls, (b) => b.y).sort();
+      reachTo = clamp(W.floor - ys[Math.floor(ys.length * 0.01)] - (W.floor - W.top) * 0.65, 0, W.extra);
+    }
+    reach += (reachTo - reach) * Math.min(1, dt * 6);
+    cam = clamp(cam, 0, reach);
+    if (camUp) {
+      cam += (reach - cam) * (calm() ? 1 : Math.min(1, dt * 5));
+      if (reach - cam < 1) camUp = false;
+    } else if (camV) {
+      cam = clamp(cam + camV * dt, 0, reach);
+      camV *= Math.exp(-dt * 3.5);
+      if (Math.abs(camV) < 8) camV = 0;
+    }
   }
 
   function step() {
-    const g = GRAV * H * H;
+    // a deep pile pulls down more gently, or its weight would squash the bottom rows
+    const g = GRAV * H * H * Math.max(0.35, (W.floor - W.top) / (W.floor - lid()));
     const vmax = 3200 * H;
 
     for (const b of balls) {
@@ -279,7 +317,7 @@
     if (pointer.on && pointer.x > W.L && pointer.y > W.top) {
       const pr = 70;
       for (const b of balls) {
-        const dx = b.x - pointer.x, dy = b.y - pointer.y;
+        const dx = b.x - pointer.x, dy = b.y + cam - pointer.y;
         const d = Math.hypot(dx, dy), lim = pr + b.r;
         if (d < lim && d > 0.01) {
           const f = ((lim - d) / lim) * 0.9;
@@ -356,13 +394,13 @@
   let heads = new Int32Array(0), nexts = new Int32Array(0);
   function collide() {
     const cs = Math.max(8, biggest * 2), n = balls.length;
-    const cols = Math.max(1, Math.ceil((W.R - W.L) / cs)), rowsN = Math.max(1, Math.ceil(W.floor / cs));
+    const cols = Math.max(1, Math.ceil((W.R - W.L) / cs)), y0 = lid(), rowsN = Math.max(1, Math.ceil((W.floor - y0) / cs));
     if (heads.length < cols * rowsN) heads = new Int32Array(cols * rowsN);
     if (nexts.length < n) nexts = new Int32Array(n * 2);
     heads.fill(-1, 0, cols * rowsN);
     for (let i = n - 1; i >= 0; i--) { // anything outside counts as being in the nearest cell
       const b = balls[i];
-      const c = clamp(Math.floor(b.y / cs), 0, rowsN - 1) * cols + clamp(Math.floor((b.x - W.L) / cs), 0, cols - 1);
+      const c = clamp(Math.floor((b.y - y0) / cs), 0, rowsN - 1) * cols + clamp(Math.floor((b.x - W.L) / cs), 0, cols - 1);
       nexts[i] = heads[c]; heads[c] = i;
     }
     for (let cy = 0; cy < rowsN; cy++) {
@@ -414,8 +452,9 @@
         b.py = b.y + vy * REST;
         b.px = b.x - vx * FRICTION;
       }
-      if (W.desktop) { if (b.y < -3000) { b.y = -3000; b.py = b.y; } }
-      else if (b.y < W.top + r) { b.y = W.top + r; b.py = b.y + vy * REST; }
+      const top = lid();
+      if (W.desktop) { if (b.y < top - 3000) { b.y = top - 3000; b.py = b.y; } }
+      else if (b.y < top + r) { b.y = top + r; b.py = b.y + vy * REST; }
     }
   }
 
@@ -506,6 +545,7 @@
     }
     const z = zones.get('') || W;
     x = clamp(x, z.L + r, z.R - r);
+    if (reach > 0) { y = W.top - reach + r * 2; vx = (Math.random() - 0.5) * 240; vy = 60; x = W.L + Math.random() * (W.R - W.L); x = clamp(x, z.L + r, z.R - r); camUp = true; camV = 0; } // onto the pile, and look
     if (q.first) { x = (z.L + z.R) / 2; y = W.top + r * (W.desktop ? -3 : 2.5); vx = 0; vy = 0; }
     const b = makeBall(q.h, q.d, q.s, x, y, vx, vy);
     if (q.first && !calm()) b.boost = 1.4;
@@ -530,20 +570,22 @@
 
   // fill the pit with the shown year: known balls go back where they were, the rest drop in
   function restoreBalls() {
-    const pitW = W.R - W.L, pitH = W.floor - W.top;
     const known = new Map(state.balls.map((b) => [`${b.h}|${b.d}`, b]));
-    for (const h of state.habits) {
-      for (const d of earned(h)) {
-        if (yearOf(d) !== year) continue;
-        const k = known.get(`${h.id}|${d}`);
-        const x = W.L + (k?.fx ?? Math.random()) * pitW;
-        let y = k ? W.floor - (k.fy ?? 0) : W.top + (Math.random() - (W.desktop ? 1 : 0)) * pitH;
-        if (!W.desktop && y < W.top) y = W.top + Math.random() * pitH; // saved in a taller pit
-        const b = makeBall(h.id, d, k?.s || 0.86 + Math.random() * 0.28, clamp(x, W.L, W.R), y);
-        b.id = k?.id || b.id;
-        b.grow = k ? 1 : 0; b.fresh = false;
-        balls.push(b);
-      }
+    const todo = state.habits.flatMap((h) => earned(h).filter((d) => yearOf(d) === year).map((d) => [h, d]));
+    R = targetR(todo.length);
+    measurePit();
+    const pitW = W.R - W.L, pitH = W.floor - lid();
+    const was = state.ballR || clamp(Math.sqrt((0.5 * pitW * (W.floor - W.top)) / (Math.max(1, known.size) * Math.PI * 1.04)), 4, R);
+    const grew = (R / was) ** 2; // same balls, other size: the pile is this much taller
+    for (const [h, d] of todo) {
+      const k = known.get(`${h.id}|${d}`);
+      const x = W.L + (k?.fx ?? Math.random()) * pitW;
+      let y = k ? W.floor - (k.fy ?? 0) * grew : lid() + (Math.random() - (W.desktop && !W.extra ? 1 : 0)) * pitH;
+      if (y < lid() && (k || !W.desktop)) y = lid() + Math.random() * pitH; // saved in a taller pit
+      const b = makeBall(h.id, d, k?.s || 0.86 + Math.random() * 0.28, clamp(x, W.L, W.R), y);
+      b.id = k?.id || b.id;
+      b.grow = k ? 1 : 0; b.fresh = false;
+      balls.push(b);
     }
   }
 
@@ -601,10 +643,11 @@
     for (const [id, r] of rows) { const h = habitById(id); if (h) r.el.style.setProperty('--c', colorOf(h)); }
     if (before === `${view} ${friends.map((f) => f.id)}`) return;
     R = targetR();
+    measurePit();
     for (const b of balls) { // walls moved: drop everything into its new place
       const z = zoneOf(b), r = radius(b);
       b.x = b.px = z.L + r + Math.random() * Math.max(0, z.R - z.L - 2 * r);
-      b.y = b.py = W.floor - r - Math.random() * (W.floor - W.top) * 0.7;
+      b.y = b.py = W.floor - r - Math.random() * (W.floor - lid()) * 0.7;
     }
   }
 
@@ -636,6 +679,7 @@
 
     processQueue(now);
     R += (targetR() - R) * Math.min(1, dt * 2.5);
+    moveCam(dt);
 
     for (const b of balls) {
       if (b.grow < 1) b.grow = Math.min(1, b.grow + dt / 0.38);
@@ -704,6 +748,8 @@
     ctx.save();
     if (!W.desktop) { ctx.beginPath(); ctx.rect(0, W.top, innerWidth, innerHeight - W.top); ctx.clip(); }
     drawZones();
+    ctx.translate(0, cam);
+    const seen = (b, r) => b.y + cam > W.top - r * 3 && b.y + cam < innerHeight + r * 3;
 
     for (const e of effects) {
       if (e.t < 0) continue;
@@ -726,7 +772,7 @@
     // all glows go down first, so they never tint a neighbouring ball
     for (const b of balls) {
       const r = radius(b), lv = levelOf(b);
-      if (lv < 2 || r < 0.3) continue;
+      if (lv < 2 || r < 0.3 || !seen(b, r)) continue;
       const g = glowFor(b.c, Math.min(lv - 2, 4));
       const gr = r * g.spread;
       ctx.globalAlpha = b.dying ? 1 - b.die : 1;
@@ -736,7 +782,7 @@
 
     for (const b of balls) {
       const r = radius(b);
-      if (r < 0.3) continue;
+      if (r < 0.3 || !seen(b, r)) continue;
       ctx.globalAlpha = b.dying ? 1 - b.die * 0.6 : 1;
       ctx.fillStyle = b.c;
       ctx.beginPath();
@@ -1564,16 +1610,41 @@
   addEventListener('resize', layout);
   new ResizeObserver(layout).observe(side); // the list or the add form grew or shrank
   // a mouse pushes balls just by hovering; a finger only while it is down, and only if it started in the pit
-  let finger = null;
+  // in a pit taller than the screen, dragging up or down scrolls it instead
+  let finger = null, drag = null;
   const point = (e) => { pointer.x = e.clientX; pointer.y = e.clientY; pointer.on = true; };
-  addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' || e.pointerId === finger) point(e); });
+  addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'mouse') return point(e);
+    if (e.pointerId !== finger) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.how && Math.hypot(dx, dy) > 8) {
+      drag.how = W.extra && Math.abs(dy) > Math.abs(dx) ? 'scroll' : 'push';
+      drag.at = e.clientY; drag.t = e.timeStamp;
+    }
+    if (drag.how !== 'scroll') return point(e);
+    pointer.on = false;
+    const step = e.clientY - drag.at, dt = Math.max(1, e.timeStamp - drag.t) / 1000;
+    if (step) { cam = clamp(cam + step, 0, reach); camV = camV * 0.4 + (step / dt) * 0.6; }
+    drag.at = e.clientY; drag.t = e.timeStamp;
+  });
+  canvas.addEventListener('wheel', (e) => {
+    if (!W.extra || e.ctrlKey) return;
+    camUp = false; camV = 0;
+    cam = clamp(cam - e.deltaY * (e.deltaMode ? 16 : 1), 0, reach);
+  }, { passive: true });
   canvas.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'mouse' || finger !== null) return;
     finger = e.pointerId;
+    drag = { x: e.clientX, y: e.clientY, how: '' };
+    camUp = false; camV = 0;
     point(e);
   });
   for (const ev of ['pointerup', 'pointercancel']) {
-    addEventListener(ev, (e) => { if (e.pointerId === finger) { finger = null; pointer.on = false; } });
+    addEventListener(ev, (e) => { 
+      if (e.pointerId !== finger) return;
+      finger = null; pointer.on = false;
+      if (drag.how === 'scroll' && e.timeStamp - drag.t > 80) camV = 0; // held still before letting go
+    });
   }
   document.addEventListener('pointerleave', () => { pointer.on = false; });
   addEventListener('pagehide', save);
