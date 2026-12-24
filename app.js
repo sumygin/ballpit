@@ -172,17 +172,20 @@
   const ctx = canvas.getContext('2d');
   const side = $('#side');
   let dpr = 1;
-  const W = { L: 0, R: 0, floor: 0, desktop: true };
+  const W = { L: 0, R: 0, top: 0, floor: 0, desktop: true };
 
   function layout() {
     dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = Math.round(innerWidth * dpr);
-    canvas.height = Math.round(innerHeight * dpr);
+    const cw = Math.round(innerWidth * dpr), ch = Math.round(innerHeight * dpr);
+    if (canvas.width !== cw) canvas.width = cw; // setting a size clears the canvas, so only when it changed
+    if (canvas.height !== ch) canvas.height = ch;
     W.desktop = innerWidth >= 720;
     W.L = W.desktop ? side.getBoundingClientRect().right : 0;
     W.R = innerWidth;
     // keep balls above the iPhone home indicator (0 elsewhere)
     W.floor = innerHeight - (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-bottom')) || 0);
+    // on phones the pit is the space under the list, with a lid so balls never go behind it
+    W.top = W.desktop ? 0 : Math.min(side.getBoundingClientRect().bottom, W.floor - 60);
     layoutZones();
   }
 
@@ -217,7 +220,7 @@
       n = Math.max(1, ...per.values());
       width /= zones.size || 1;
     }
-    const area = Math.max(1, width * W.floor);
+    const area = Math.max(1, width * (W.floor - W.top));
     const maxR = clamp((W.R - W.L) / 34, 11, 24);
     return clamp(Math.sqrt((0.5 * area) / (n * Math.PI * 1.04)), 4, maxR);
   }
@@ -237,7 +240,7 @@
     }
 
     // gentle cursor push
-    if (pointer.on && pointer.x > W.L) {
+    if (pointer.on && pointer.x > W.L && pointer.y > W.top) {
       const pr = 70;
       for (const b of balls) {
         const dx = b.x - pointer.x, dy = b.y - pointer.y;
@@ -358,7 +361,8 @@
         b.py = b.y + vy * REST;
         b.px = b.x - vx * FRICTION;
       }
-      if (b.y < -3000) { b.y = -3000; b.py = b.y; }
+      if (W.desktop) { if (b.y < -3000) { b.y = -3000; b.py = b.y; } }
+      else if (b.y < W.top + r) { b.y = W.top + r; b.py = b.y + vy * REST; }
     }
   }
 
@@ -425,13 +429,13 @@
         vy = -(240 + Math.random() * 200);
       } else {
         x = clamp(rc.left + Math.min(rc.width, 160) / 2 + 40, W.L + r, W.R - r);
-        y = rc.bottom + r;
-        vx = 120 + Math.random() * 220;
-        vy = -(120 + Math.random() * 120);
+        y = W.top + r; // in through the top of the pit
+        vx = (Math.random() - 0.5) * 240;
+        vy = 60;
       }
     } else {
       x = W.L + r + Math.random() * (W.R - W.L - 2 * r);
-      y = -r * 2; vx = 0; vy = 0;
+      y = W.desktop ? -r * 2 : W.top + r; vx = 0; vy = 0;
     }
     const z = zones.get('') || W;
     x = clamp(x, z.L + r, z.R - r);
@@ -461,7 +465,8 @@
       const habit = habitById(s.h);
       if (!habit) continue;
       const x = clamp(W.L + (s.fx ?? Math.random()) * pitW, W.L, W.R);
-      const y = W.floor - (s.fy ?? 0);
+      let y = W.floor - (s.fy ?? 0);
+      if (!W.desktop && y < W.top) y = W.top + Math.random() * (W.floor - W.top); // saved in a taller pit
       const b = makeBall(s.h, s.d, s.s || 1, x, y);
       b.id = s.id || b.id;
       b.grow = 1; b.fresh = false;
@@ -503,7 +508,7 @@
       for (let k = n; k < mine.length; k++) mine[k].dying = true;
       for (let k = mine.length; k < n; k++) {
         const z = zones.get(f.id) || W;
-        const b = makeBall(key, k, 0.86 + Math.random() * 0.28, z.L + Math.random() * (z.R - z.L), -Math.random() * W.floor);
+        const b = makeBall(key, k, 0.86 + Math.random() * 0.28, z.L + Math.random() * (z.R - z.L), W.desktop ? -Math.random() * W.floor : W.top + Math.random() * (W.floor - W.top));
         b.o = f.id; b.c = shade(f.slot, i); b.fresh = false;
         balls.push(b);
       }
@@ -526,14 +531,14 @@
     for (const b of balls) { // walls moved: drop everything into its new place
       const z = zoneOf(b), r = radius(b);
       b.x = b.px = z.L + r + Math.random() * Math.max(0, z.R - z.L - 2 * r);
-      b.y = b.py = W.floor - r - Math.random() * W.floor * 0.7;
+      b.y = b.py = W.floor - r - Math.random() * (W.floor - W.top) * 0.7;
     }
   }
 
   // split view: a hairline between pits and a name over each
   function drawZones() {
     if (view !== 'split') return;
-    const top = W.desktop ? 32 : side.getBoundingClientRect().bottom + 16;
+    const top = W.top + (W.desktop ? 32 : 16);
     const soft = getComputedStyle(side).getPropertyValue('--soft');
     ctx.fillStyle = ctx.strokeStyle = soft;
     ctx.font = '12px -apple-system, system-ui, sans-serif';
@@ -621,6 +626,8 @@
   function draw() {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, innerWidth, innerHeight);
+    ctx.save();
+    if (!W.desktop) { ctx.beginPath(); ctx.rect(0, W.top, innerWidth, innerHeight - W.top); ctx.clip(); }
     drawZones();
 
     for (const e of effects) {
@@ -667,7 +674,7 @@
         }
       }
     }
-    ctx.globalAlpha = 1;
+    ctx.restore();
   }
 
   /* ================= levels ================= */
@@ -1348,7 +1355,19 @@
   function saveSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(save, 2500); }
 
   addEventListener('resize', layout);
-  addEventListener('pointermove', (e) => { pointer.x = e.clientX; pointer.y = e.clientY; pointer.on = e.pointerType === 'mouse'; });
+  new ResizeObserver(layout).observe(side); // the list or the add form grew or shrank
+  // a mouse pushes balls just by hovering; a finger only while it is down, and only if it started in the pit
+  let finger = null;
+  const point = (e) => { pointer.x = e.clientX; pointer.y = e.clientY; pointer.on = true; };
+  addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' || e.pointerId === finger) point(e); });
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' || finger !== null) return;
+    finger = e.pointerId;
+    point(e);
+  });
+  for (const ev of ['pointerup', 'pointercancel']) {
+    addEventListener(ev, (e) => { if (e.pointerId === finger) { finger = null; pointer.on = false; } });
+  }
   document.addEventListener('pointerleave', () => { pointer.on = false; });
   addEventListener('pagehide', save);
   document.addEventListener('visibilitychange', () => { if (document.hidden) save(); else checkDay(); });
