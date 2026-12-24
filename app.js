@@ -35,7 +35,7 @@
     '#8F4670', // plum
   ];
 
-  const VERSION = '1.2.0'; // the one version number; npm run ios copies it to package.json and Xcode
+  const VERSION = '1.2.1'; // the one version number; npm run ios copies it to package.json and Xcode
   const KEY = 'ballpit.v1';
   const $ = (s) => document.querySelector(s);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -1179,6 +1179,7 @@
     if (type === 'keep' && per < 7) { h.sched = [{ from: ALWAYS, per }]; mark(h, 'meta', 'sched'); }
     state.habits.push(h);
     syncRows();
+    rows.get(h.id).el.scrollIntoView({ block: 'nearest' }); // it may be below the end of a long list
     wave();
     touch();
   }
