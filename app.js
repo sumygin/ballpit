@@ -1159,6 +1159,7 @@
     for (const r of rows.values()) r.el.remove();
     rows.clear();
     syncRows();
+    layout(); // a longer or shorter list changes the pit
     restoreBalls();
     syncFriendBalls();
     R = targetR();
@@ -1699,6 +1700,7 @@
   showDate();
   recolorOld();
   syncRows();
+  layout(); // the list is filled now, so the pit under it has its real size
   restoreBalls();
   save();
   R = targetR();
