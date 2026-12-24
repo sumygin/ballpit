@@ -234,6 +234,7 @@
   const radius = (b) => {
     let k = b.grow < 1 ? easeOutBack(b.grow) : 1;
     if (b.dying) k *= 1 - easeInCubic(b.die);
+    if (b.boost) k *= 1 + b.boost;
     return Math.max(0.01, R * b.s * k);
   };
   // sizes only change between frames, so each step uses the size worked out here
@@ -293,10 +294,11 @@
 
   // synthesised sounds (Web Audio): a soft pop for completing a habit, a tiny tick for ball hits
   const sfx = (() => {
-    let ac = null, lastTick = 0;
+    let ac = null, lastTick = 0, muted = false;
+    try { muted = localStorage.getItem('ballpit.muted') === '1'; } catch (e) { /* ignore */ }
     const AC = window.AudioContext || window.webkitAudioContext;
     const ready = () => {
-      if (!AC) return null;
+      if (!AC || muted) return null;
       if (!ac) ac = new AC();
       if (ac.state === 'suspended') ac.resume().catch(() => {});
       return ac;
@@ -318,6 +320,11 @@
       o.stop(t + dur + 0.02);
     }
     return {
+      get muted() { return muted; },
+      mute(v) {
+        muted = v;
+        try { localStorage.setItem('ballpit.muted', v ? '1' : '0'); } catch (e) { /* ignore */ }
+      },
       pop() {
         const a = ready();
         if (!a) return;
@@ -411,6 +418,7 @@
 
   function land(b) {
     b.fresh = false;
+    if (b.boost) burst(b);
     if (b.sp > 160) impacts.push({ x: b.x, y: b.y, sp: b.sp, src: b });
   }
 
@@ -428,6 +436,17 @@
       const dvy = ((dy / d) * 0.25 - 0.85) * f;
       o.px -= dvx * H; o.py -= dvy * H;
     }
+  }
+
+  const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // the very first ball lands with a little spray of dots
+  function burst(b) {
+    for (let i = 0; i < 14; i++) {
+      const a = Math.PI * (1 + (i + 0.5) / 14), v = 120 + Math.random() * 130;
+      effects.push({ x: b.x, y: b.y, c: b.c, t: -Math.random() * 0.15, dot: 2 + Math.random() * 3, vx: Math.cos(a) * v, vy: Math.sin(a) * v });
+    }
+    effects.push({ x: b.x, y: b.y, c: b.c, t: 0, r0: b.r });
   }
 
   // a wave of hops across the whole pit, left to right
@@ -449,7 +468,8 @@
 
   function enqueue(h, d, delay = 0) {
     if (yearOf(d) !== year) return; // it will be there when its year is shown
-    queue.push({ h, d, s: 0.86 + Math.random() * 0.28, at: performance.now() + delay });
+    const first = !queue.length && !balls.some((b) => !b.o) && state.habits.reduce((n, x) => n + earned(x).length, 0) <= 1;
+    queue.push({ h, d, first, s: 0.86 + Math.random() * 0.28, at: performance.now() + delay });
   }
 
   function processQueue(now) {
@@ -483,7 +503,9 @@
     }
     const z = zones.get('') || W;
     x = clamp(x, z.L + r, z.R - r);
+    if (q.first) { x = (z.L + z.R) / 2; y = W.top + r * (W.desktop ? -3 : 2.5); vx = 0; vy = 0; }
     const b = makeBall(q.h, q.d, q.s, x, y, vx, vy);
+    if (q.first && !calm()) b.boost = 1.4;
     balls.push(b);
     effects.push({ x, y, c: b.c, t: 0, r0: r });
     if (row) {
@@ -614,6 +636,7 @@
 
     for (const b of balls) {
       if (b.grow < 1) b.grow = Math.min(1, b.grow + dt / 0.38);
+      if (b.boost && !b.fresh) b.boost = Math.max(0, b.boost - dt * 0.9); // back to normal size once it has landed
       if (b.dying) b.die = Math.min(1, b.die + dt / 0.4);
       if (b.kickAt && now >= b.kickAt) {
         b.kickAt = 0;
@@ -680,7 +703,16 @@
     drawZones();
 
     for (const e of effects) {
+      if (e.t < 0) continue;
       const k = 1 - Math.pow(1 - e.t, 3);
+      if (e.dot) {
+        ctx.globalAlpha = 1 - e.t;
+        ctx.fillStyle = e.c;
+        ctx.beginPath();
+        ctx.arc(e.x + e.vx * k * 0.5, e.y + e.vy * k * 0.5 + 50 * e.t * e.t, e.dot, 0, Math.PI * 2);
+        ctx.fill();
+        continue;
+      }
       ctx.globalAlpha = (1 - e.t) * 0.55;
       ctx.strokeStyle = e.c;
       ctx.lineWidth = 2 * (1 - e.t) + 0.5;
@@ -958,6 +990,27 @@
       setTimeout(() => r.el.remove(), 400);
     }
     drawYears();
+    drawIdeas();
+  }
+
+  /* ---------- first use: a few habits to tap ---------- */
+
+  const IDEAS = [['Read 10 minutes', 'keep'], ['Go for a walk', 'keep'], ['No scrolling in bed', 'quit']];
+  let picking = false; // stays open after a tap, so more than one can be picked
+
+  function drawIdeas() {
+    const el = $('#ideas');
+    el.hidden = !!state.habits.length && !picking;
+    el.textContent = '';
+    if (el.hidden) return;
+    for (const [name, type] of IDEAS) {
+      if (state.habits.some((h) => h.name === name)) continue;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = `+ ${name}`;
+      b.addEventListener('click', () => { picking = true; addHabit(name, type); });
+      el.appendChild(b);
+    }
   }
 
   /* ---------- year scrollbar ---------- */
@@ -1037,6 +1090,7 @@
   function toggle(id) {
     const h = habitById(id);
     if (!h) return;
+    picking = false;
     if (viewDay) {
       // a quit habit wasn't tracked before it was added, so there's nothing to tick
       if (h.type === 'quit' && viewDay < h.created) return;
@@ -1091,6 +1145,7 @@
     if (!obj || !Array.isArray(obj.habits)) throw new Error('Not ballpit data');
     obj = JSON.parse(JSON.stringify(obj)); // never share objects with the caller (e.g. sync's copy of the cloud)
     closeCalendar(true);
+    picking = false;
     try { localStorage.setItem(KEY + '.backup', JSON.stringify(snapshot())); } catch (e) { /* ignore */ }
     state.habits = obj.habits;
     if (Array.isArray(obj.balls)) state.balls = obj.balls; // cloud copies have none: keep this device's
@@ -1447,6 +1502,7 @@
     e.preventDefault();
     const name = inp.value.trim();
     if (!name) return;
+    picking = false;
     addHabit(name, newType, +freq.value);
     inp.value = '';
     closeForm();
@@ -1517,6 +1573,53 @@
   setInterval(save, 5000);
   setInterval(checkDay, 30000);
 
+
+  /* ---------- sound & reminder ---------- */
+
+  const soundBtn = $('#soundBtn');
+  const drawSound = () => { soundBtn.textContent = sfx.muted ? 'sound off' : 'sound on'; };
+  soundBtn.addEventListener('click', () => { sfx.mute(!sfx.muted); drawSound(); sfx.pop(); });
+  drawSound();
+
+  // one daily notification, in the iPhone app only. Kept per device, off until switched on.
+  const notes = window.Capacitor?.isNativePlatform?.() && window.Capacitor.Plugins?.LocalNotifications;
+  if (notes) {
+    const btn = $('#remindBtn'), box = $('#remind'), onEl = $('#remindOn'), timeEl = $('#remindTime'), msg = $('#remindMsg');
+    const REFUSED = 'Notifications are turned off for Ballpit. Allow them in iPhone Settings → Notifications → Ballpit, then try again.';
+    let pref = { on: false, time: '20:00' };
+    try { pref = { ...pref, ...JSON.parse(localStorage.getItem('ballpit.reminder')) }; } catch (e) { /* ignore */ }
+
+    const draw = (text = '') => {
+      btn.textContent = pref.on ? `reminder ${pref.time}` : 'reminder off';
+      onEl.checked = pref.on;
+      timeEl.value = pref.time;
+      msg.textContent = text;
+      try { localStorage.setItem('ballpit.reminder', JSON.stringify(pref)); } catch (e) { /* ignore */ }
+    };
+    const apply = async (ask) => {
+      let text = '';
+      try {
+        await notes.cancel({ notifications: [{ id: 1 }] });
+        if (pref.on) {
+          const { display } = ask ? await notes.requestPermissions() : await notes.checkPermissions();
+          if (display === 'granted') {
+            const [hour, minute] = pref.time.split(':').map(Number);
+            await notes.schedule({ notifications: [{ id: 1, title: 'Ballpit', body: 'Anything to drop in today?', schedule: { on: { hour, minute } } }] });
+          } else { pref.on = false; text = REFUSED; }
+        }
+      } catch (e) { pref.on = false; text = `The reminder could not be set: ${e.message}`; }
+      draw(text);
+    };
+    onEl.addEventListener('change', () => { pref.on = onEl.checked; apply(true); });
+    timeEl.addEventListener('change', () => { if (timeEl.value) pref.time = timeEl.value; draw(); if (pref.on) apply(true); });
+    const close = () => { box.classList.remove('open'); box.hidden = true; };
+    btn.hidden = false;
+    btn.addEventListener('click', () => { draw(); box.hidden = false; requestAnimationFrame(() => requestAnimationFrame(() => box.classList.add('open'))); });
+    $('#remindClose').addEventListener('click', close);
+    box.addEventListener('pointerdown', (e) => { if (e.target === box) close(); });
+    draw();
+    if (pref.on) apply(false); // permission may have been taken away in Settings since
+  }
 
   /* ---------- console helpers: ballpit.export() / .import() / .backfill() ---------- */
 
