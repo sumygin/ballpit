@@ -35,7 +35,7 @@
     '#8F4670', // plum
   ];
 
-  const VERSION = '1.2.2'; // the one version number; npm run ios copies it to package.json and Xcode
+  const VERSION = '1.2.3'; // the one version number; npm run ios copies it to package.json and Xcode
   const KEY = 'ballpit.v1';
   const $ = (s) => document.querySelector(s);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -342,10 +342,20 @@
     let ac = null, lastTick = 0, muted = false;
     try { muted = localStorage.getItem('ballpit.muted') === '1'; } catch (e) { /* ignore */ }
     const AC = window.AudioContext || window.webkitAudioContext;
+    // after the computer sleeps, the old context can claim to be running and still play nothing,
+    // so a long gap in the clock means: throw it away and start a new one
+    let seen = Date.now();
+    const dropIfSlept = () => {
+      const now = Date.now();
+      if (ac && now - seen > 10000) { ac.close().catch(() => {}); ac = null; lastTick = 0; }
+      seen = now;
+    };
+    setInterval(dropIfSlept, 2000);
     const ready = () => {
       if (!AC || muted) return null;
+      dropIfSlept();
       if (!ac) ac = new AC();
-      if (ac.state === 'suspended') ac.resume().catch(() => {});
+      if (ac.state !== 'running') ac.resume().catch(() => {}); // Safari says 'interrupted', not 'suspended'
       return ac;
     };
     // browsers only allow audio after a tap or key press
