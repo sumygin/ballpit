@@ -35,7 +35,7 @@
     '#8F4670', // plum
   ];
 
-  const VERSION = '1.1.0'; // the one version number; npm run ios copies it to package.json and Xcode
+  const VERSION = '1.1.1'; // the one version number; npm run ios copies it to package.json and Xcode
   const KEY = 'ballpit.v1';
   const $ = (s) => document.querySelector(s);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -815,6 +815,8 @@
   // The level is worked out from the day history every time, so undo, calendar edits and sync
   // all stay consistent. Anchors mark when levels were set up or a level was picked by hand.
 
+  const DROPS_FROM = '2026-12-24'; // misses before this rule existed never cost a level
+
   function progress(h, t = dayKey()) {
     const p = h.prog;
     if (!p || !Array.isArray(p.levels) || !p.levels.length || !p.anchors || !p.anchors.length) return null;
@@ -844,7 +846,9 @@
         run++;
         if (run >= n && level < last) { level++; run = 0; }
       } else if (!pending) {
-        run = Math.max(0, run - 1); // a miss costs one day, never a level
+        // a miss costs one day; with none left to lose, that is the last day of the level before
+        if (run > 0) run--;
+        else if (level > 0 && d >= DROPS_FROM) { level--; run = n - 1; }
       }
     }
     return { level, run, n: weekly ? nw : n, last, dayLevel, count: p.levels.length };
