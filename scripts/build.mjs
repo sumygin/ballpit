@@ -4,6 +4,16 @@ import { rmSync, mkdirSync, cpSync, readFileSync, writeFileSync, existsSync } fr
 import { build } from 'esbuild';
 
 process.chdir(new URL('..', import.meta.url).pathname);
+// app.js holds the one version number; copy it to where npm and Xcode want it
+const version = readFileSync('app.js', 'utf8').match(/const VERSION = '([\d.]+)'/)[1];
+for (const [file, from, to] of [
+  ['package.json', /"version": "[\d.]+"/, `"version": "${version}"`],
+  ['ios/App/App.xcodeproj/project.pbxproj', /MARKETING_VERSION = [\d.]+;/g, `MARKETING_VERSION = ${version};`],
+]) {
+  const text = readFileSync(file, 'utf8');
+  if (text.replace(from, to) !== text) writeFileSync(file, text.replace(from, to));
+}
+
 rmSync('www', { recursive: true, force: true });
 mkdirSync('www');
 for (const f of ['style.css', 'app.js', 'sync.js', 'friends.js', 'firebase-config.js', 'ballpit_icon.png']) cpSync(f, `www/${f}`);

@@ -67,10 +67,11 @@ Any static host works, for example:
 Add the resulting domain under **Authentication → Settings → Authorized domains**.
 
 ## How syncing behaves
-- Your whole ballpit (habits, history, ball positions) is stored as one document at `users/{your uid}`.
+- Your habits and history are stored as one document at `users/{your uid}`. Where the balls lie is kept per device.
 - Syncing **merges**, it never overwrites. Days ticked on any device are kept. A day is only cleared if someone un-ticked it after it was ticked elsewhere, and a deleted habit stays deleted.
 - A device that's been offline for weeks can only add what it knows. It can't erase history it never saw.
 - Every write runs in a Firestore transaction, so two devices saving at once can't clobber each other.
 - Once a day, before the cloud copy changes, the old version is saved to `users/{uid}/backups/YYYY-MM-DD`. You can see them under Firestore → Data.
 - Each browser also keeps its previous copy in localStorage under `ballpit.v1.backup` before applying synced data.
 - Signing out keeps a local copy in that browser.
+- **Delete account** (tap your name) removes your document, all backups, your friends list and shared counts, and the sign-in. Other open devices stop syncing and keep their local copy.

@@ -8,7 +8,7 @@
 
 import config from './firebase-config.js';
 
-const FB = 'https://www.gstatic.com/firebasejs/10.12.2';
+const FB = 'https://www.gstatic.com/firebasejs/13.5.1'; // keep the same as in package.json (npm run check:sync checks);
 const BACKUP_DAY = 'ballpit.lastCloudBackup';
 const SYNCED = 'ballpit.synced';     // uid this device has synced with: if its cloud copy vanishes, the account was deleted
 const DELETING = 'ballpit.deleting'; // uid whose deletion has started, so an interrupted one can only be finished
