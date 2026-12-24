@@ -78,9 +78,8 @@
     const live = balls
       .filter((b) => !b.dying && !b.o) // friends' balls are never saved
       .map((b) => ({ id: b.id, h: b.h, d: b.d, s: b.s, fx: (b.x - z.L) / pitW, fy: W.floor - b.y }));
-    // balls waiting to be dropped are persisted too, so a reload never loses them
-    const pending = queue.map((q) => ({ id: uid(), h: q.h, d: q.d, s: q.s, fx: Math.random(), fy: W.floor + 60 }));
-    state.balls = live.concat(pending);
+    // only where this year's balls lie on this device; which balls exist always comes from the history
+    state.balls = live;
     try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* storage full / blocked */ }
   }
 
@@ -189,6 +188,34 @@
     layoutZones();
   }
 
+  /* ================= years: the pit shows one at a time ================= */
+
+  const yearOf = (d) => +d.slice(0, 4);
+  let year = yearOf(dayKey());
+
+  // every day of a habit that has a ball
+  function earned(h, t = dayKey()) {
+    if (h.type === 'keep') return Object.keys(h.done).filter((d) => d <= t).sort();
+    const out = [];
+    if (h.settled) for (let d = h.created, g = 0; d <= h.settled && d < t && g < 20000; d = shift(d, 1), g++) if (!h.slips[d]) out.push(d);
+    return out;
+  }
+
+  // call before changing a day, so the pit is already on its year when the ball drops or pops
+  function showYear(y) {
+    if (y === year) return;
+    save();
+    year = y;
+    balls = balls.filter((b) => b.o);
+    queue.length = 0;
+    state.balls = [];
+    restoreBalls();
+    syncFriendBalls();
+    R = targetR();
+    drawYears();
+    save();
+  }
+
   /* ================= physics ================= */
 
   const H = 1 / 480;          // fixed substep
@@ -203,13 +230,18 @@
   const effects = [];         // spawn rings
   const impacts = [];
   const pointer = { x: -9999, y: -9999, on: false };
-  const grid = new Map();
 
   const radius = (b) => {
     let k = b.grow < 1 ? easeOutBack(b.grow) : 1;
     if (b.dying) k *= 1 - easeInCubic(b.die);
     return Math.max(0.01, R * b.s * k);
   };
+  // sizes only change between frames, so each step uses the size worked out here
+  let biggest = 1;
+  function measure() {
+    biggest = 1;
+    for (const b of balls) { b.r = radius(b); if (b.r > biggest) biggest = b.r; }
+  }
 
   function targetR() {
     let n = Math.max(1, balls.filter((b) => !b.dying).length + queue.length);
@@ -222,7 +254,7 @@
     }
     const area = Math.max(1, width * (W.floor - W.top));
     const maxR = clamp((W.R - W.L) / 34, 11, 24);
-    return clamp(Math.sqrt((0.5 * area) / (n * Math.PI * 1.04)), 4, maxR);
+    return clamp(Math.sqrt((0.5 * area) / (n * Math.PI * 1.04)), W.desktop ? 4 : 2, maxR);
   }
 
   function step() {
@@ -244,7 +276,7 @@
       const pr = 70;
       for (const b of balls) {
         const dx = b.x - pointer.x, dy = b.y - pointer.y;
-        const d = Math.hypot(dx, dy), lim = pr + radius(b);
+        const d = Math.hypot(dx, dy), lim = pr + b.r;
         if (d < lim && d > 0.01) {
           const f = ((lim - d) / lim) * 0.9;
           b.x += (dx / d) * f; b.y += (dy / d) * f;
@@ -293,6 +325,10 @@
         blip(a, 'sine', 700 * k, 150 * k, 0.16, 0.42);        // the body of the pop
         blip(a, 'triangle', 1500 * k, 380 * k, 0.07, 0.1);    // a little snap on top
       },
+      click() {
+        const a = ready();
+        if (a) blip(a, 'triangle', 1100, 700, 0.05, 0.12);
+      },
       tick(speed, r) {
         if (speed < 150 || document.hidden) return;
         const a = ready();
@@ -306,51 +342,58 @@
     };
   })();
 
+  // balls are sorted into square cells as wide as the biggest ball, so only neighbouring cells can touch
+  let heads = new Int32Array(0), nexts = new Int32Array(0);
   function collide() {
-    const cs = Math.max(8, R * 2.6);
-    grid.clear();
-    for (let i = 0; i < balls.length; i++) {
+    const cs = Math.max(8, biggest * 2), n = balls.length;
+    const cols = Math.max(1, Math.ceil((W.R - W.L) / cs)), rowsN = Math.max(1, Math.ceil(W.floor / cs));
+    if (heads.length < cols * rowsN) heads = new Int32Array(cols * rowsN);
+    if (nexts.length < n) nexts = new Int32Array(n * 2);
+    heads.fill(-1, 0, cols * rowsN);
+    for (let i = n - 1; i >= 0; i--) { // anything outside counts as being in the nearest cell
       const b = balls[i];
-      const k = Math.floor(b.x / cs) * 73856093 ^ Math.floor(b.y / cs) * 19349663;
-      let a = grid.get(k);
-      if (!a) grid.set(k, (a = []));
-      a.push(i);
+      const c = clamp(Math.floor(b.y / cs), 0, rowsN - 1) * cols + clamp(Math.floor((b.x - W.L) / cs), 0, cols - 1);
+      nexts[i] = heads[c]; heads[c] = i;
     }
-    for (let i = 0; i < balls.length; i++) {
-      const b = balls[i];
-      const rb = radius(b);
-      const cx = Math.floor(b.x / cs), cy = Math.floor(b.y / cs);
-      for (let ox = -1; ox <= 1; ox++) {
-        for (let oy = -1; oy <= 1; oy++) {
-          const a = grid.get((cx + ox) * 73856093 ^ (cy + oy) * 19349663);
-          if (!a) continue;
-          for (const j of a) {
-            if (j <= i) continue;
-            const o = balls[j];
-            if (apart(b, o)) continue;
-            const ro = radius(o);
-            const dx = o.x - b.x, dy = o.y - b.y;
-            const rr = rb + ro, d2 = dx * dx + dy * dy;
-            if (d2 >= rr * rr || d2 < 1e-8) continue;
-            const d = Math.sqrt(d2);
-            // how fast the two are closing on each other (px/s; one substep is 1/480 s)
-            sfx.tick((((b.x - b.px) - (o.x - o.px)) * dx + ((b.y - b.py) - (o.y - o.py)) * dy) / d * 480, rr / 2);
-            const ov = ((rr - d) / d) * 0.8;
-            const mb = rb * rb, mo = ro * ro, tot = mb + mo;
-            const cb = (ov * mo) / tot, co = (ov * mb) / tot;
-            b.x -= dx * cb; b.y -= dy * cb;
-            o.x += dx * co; o.y += dy * co;
-            if (b.fresh) land(b);
-            if (o.fresh) land(o);
+    for (let cy = 0; cy < rowsN; cy++) {
+      for (let cx = 0; cx < cols; cx++) {
+        const c = cy * cols + cx, right = cx < cols - 1, below = cy < rowsN - 1;
+        for (let i = heads[c]; i >= 0; i = nexts[i]) {
+          const b = balls[i];
+          hitAll(b, nexts[i]);
+          if (right) hitAll(b, heads[c + 1]);
+          if (below) {
+            if (cx > 0) hitAll(b, heads[c + cols - 1]);
+            hitAll(b, heads[c + cols]);
+            if (right) hitAll(b, heads[c + cols + 1]);
           }
         }
       }
     }
   }
 
+  function hitAll(b, j) {
+    for (; j >= 0; j = nexts[j]) {
+      const o = balls[j];
+      const dx = o.x - b.x, dy = o.y - b.y;
+      const rr = b.r + o.r, d2 = dx * dx + dy * dy;
+      if (d2 >= rr * rr || d2 < 1e-8 || apart(b, o)) continue;
+      const d = Math.sqrt(d2);
+      // how fast the two are closing on each other (px/s; one substep is 1/480 s)
+      sfx.tick((((b.x - b.px) - (o.x - o.px)) * dx + ((b.y - b.py) - (o.y - o.py)) * dy) / d * 480, rr / 2);
+      const ov = ((rr - d) / d) * 0.8;
+      const mb = b.r * b.r, mo = o.r * o.r, tot = mb + mo;
+      const cb = (ov * mo) / tot, co = (ov * mb) / tot;
+      b.x -= dx * cb; b.y -= dy * cb;
+      o.x += dx * co; o.y += dy * co;
+      if (b.fresh) land(b);
+      if (o.fresh) land(o);
+    }
+  }
+
   function bounds() {
     for (const b of balls) {
-      const r = radius(b);
+      const r = b.r;
       const vx = b.x - b.px, vy = b.y - b.py;
       const z = zoneOf(b);
       if (b.x < z.L + r) { b.x = z.L + r; b.px = b.x + vx * REST; }
@@ -405,6 +448,7 @@
   }
 
   function enqueue(h, d, delay = 0) {
+    if (yearOf(d) !== year) return; // it will be there when its year is shown
     queue.push({ h, d, s: 0.86 + Math.random() * 0.28, at: performance.now() + delay });
   }
 
@@ -459,18 +503,22 @@
     if (qi >= 0) queue.splice(qi, 1);
   }
 
+  // fill the pit with the shown year: known balls go back where they were, the rest drop in
   function restoreBalls() {
-    const pitW = W.R - W.L;
-    for (const s of state.balls) {
-      const habit = habitById(s.h);
-      if (!habit) continue;
-      const x = clamp(W.L + (s.fx ?? Math.random()) * pitW, W.L, W.R);
-      let y = W.floor - (s.fy ?? 0);
-      if (!W.desktop && y < W.top) y = W.top + Math.random() * (W.floor - W.top); // saved in a taller pit
-      const b = makeBall(s.h, s.d, s.s || 1, x, y);
-      b.id = s.id || b.id;
-      b.grow = 1; b.fresh = false;
-      balls.push(b);
+    const pitW = W.R - W.L, pitH = W.floor - W.top;
+    const known = new Map(state.balls.map((b) => [`${b.h}|${b.d}`, b]));
+    for (const h of state.habits) {
+      for (const d of earned(h)) {
+        if (yearOf(d) !== year) continue;
+        const k = known.get(`${h.id}|${d}`);
+        const x = W.L + (k?.fx ?? Math.random()) * pitW;
+        let y = k ? W.floor - (k.fy ?? 0) : W.top + (Math.random() - (W.desktop ? 1 : 0)) * pitH;
+        if (!W.desktop && y < W.top) y = W.top + Math.random() * pitH; // saved in a taller pit
+        const b = makeBall(h.id, d, k?.s || 0.86 + Math.random() * 0.28, clamp(x, W.L, W.R), y);
+        b.id = k?.id || b.id;
+        b.grow = k ? 1 : 0; b.fresh = false;
+        balls.push(b);
+      }
     }
   }
 
@@ -498,7 +546,7 @@
   function syncFriendBalls() {
     const want = new Map();
     if (view !== 'mine') {
-      for (const f of friends) f.balls.forEach((n, i) => want.set(`${f.id}#${i}`, { f, n: Math.min(n, 1500), i }));
+      for (const f of friends) (f.years ? f.years[year] || [] : f.balls).forEach((n, i) => want.set(`${f.id}#${i}`, { f, n: Math.min(n, 1500), i }));
     }
     const have = new Map();
     balls = balls.filter((b) => !b.o || want.has(b.h));
@@ -574,6 +622,7 @@
       }
     }
     balls = balls.filter((b) => !(b.dying && b.die >= 1));
+    measure();
 
     acc += dt;
     let n = 0;
@@ -837,7 +886,73 @@
       r.el.classList.add('out');
       setTimeout(() => r.el.remove(), 400);
     }
+    drawYears();
   }
+
+  /* ---------- year scrollbar ---------- */
+
+  const yearsEl = $('#years'), yearRow = $('#yearRow');
+  let yearList = [];
+
+  function drawYears() {
+    const now = yearOf(dayKey());
+    let first = now;
+    for (const h of state.habits) {
+      if (h.type === 'quit') first = Math.min(first, yearOf(h.created));
+      else for (const d in h.done) first = Math.min(first, yearOf(d));
+    }
+    first = Math.min(first, year);
+    if (yearList[0] !== first || yearList.at(-1) !== now) {
+      yearList = Array.from({ length: now - first + 1 }, (_, i) => first + i);
+      yearRow.textContent = '';
+      for (const y of yearList) yearRow.appendChild(document.createElement('span')).textContent = y;
+      yearsEl.style.setProperty('--n', yearList.length);
+    }
+    yearsEl.hidden = !state.habits.length;
+    const i = yearList.indexOf(year);
+    yearsEl.style.setProperty('--at', i);
+    yearsEl.setAttribute('aria-valuemin', first);
+    yearsEl.setAttribute('aria-valuemax', now);
+    yearsEl.setAttribute('aria-valuenow', year);
+    [...yearRow.children].forEach((e, j) => e.classList.toggle('on', j === i));
+  }
+
+  // the thumb follows the finger, clicks into each year it passes, and springs into place on release
+  function pickYear(i) {
+    const y = yearList[clamp(i, 0, yearList.length - 1)];
+    if (y === year) return;
+    showYear(y);
+    sfx.click();
+  }
+  let yearDrag = null;
+  yearsEl.addEventListener('pointerdown', (e) => {
+    if (yearList.length < 2) return;
+    yearsEl.setPointerCapture(e.pointerId);
+    yearDrag = e.pointerId;
+    yearsEl.classList.add('held');
+    slideYear(e);
+  });
+  function slideYear(e) {
+    const rc = yearRow.getBoundingClientRect(), n = yearList.length;
+    const at = clamp(((e.clientX - rc.left) / rc.width) * n - 0.5, 0, n - 1);
+    pickYear(Math.round(at));
+    yearsEl.style.setProperty('--at', at);
+  }
+  yearsEl.addEventListener('pointermove', (e) => { if (e.pointerId === yearDrag) slideYear(e); });
+  for (const ev of ['pointerup', 'pointercancel']) {
+    yearsEl.addEventListener(ev, (e) => {
+      if (e.pointerId !== yearDrag) return;
+      yearDrag = null;
+      yearsEl.classList.remove('held');
+      drawYears();
+    });
+  }
+  yearsEl.addEventListener('keydown', (e) => {
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (!step) return;
+    e.stopPropagation(); // the arrows change the day everywhere else
+    pickYear(yearList.indexOf(year) + step);
+  });
 
   function levelUp(r) {
     r.el.classList.remove('lvlup');
@@ -861,6 +976,7 @@
 
   function toggleToday(h) {
     const t = dayKey();
+    showYear(yearOf(t));
     if (h.type === 'keep') {
       if (h.done[t]) { delete h.done[t]; removeBall(h.id, t); }
       else { h.done[t] = true; enqueue(h.id, t, 120); sfx.pop(); }
@@ -905,7 +1021,7 @@
     closeCalendar(true);
     try { localStorage.setItem(KEY + '.backup', JSON.stringify(snapshot())); } catch (e) { /* ignore */ }
     state.habits = obj.habits;
-    state.balls = Array.isArray(obj.balls) ? obj.balls : [];
+    if (Array.isArray(obj.balls)) state.balls = obj.balls; // cloud copies have none: keep this device's
     state.deleted = obj.deleted || {};
     state.updatedAt = obj.updatedAt || Date.now();
     balls = [];
@@ -1100,6 +1216,7 @@
     const t = dayKey();
     if (d > t) return;
     if (d === t) return toggleToday(h);
+    showYear(yearOf(d));
     if (h.type === 'keep') {
       if (h.done[d]) { delete h.done[d]; removeBall(h.id, d); }
       else { h.done[d] = true; sfx.pop(); if (!hasBall(h.id, d)) enqueue(h.id, d, 0); }
@@ -1202,26 +1319,8 @@
       habits.push(h);
     }
 
-    // rebuild the balls from the merged history, keeping this device's ball positions
-    const t = dayKey();
-    const pos = new Map();
-    for (const b of remote.balls || []) pos.set(`${b.h}|${b.d}`, b);
-    for (const b of local.balls || []) pos.set(`${b.h}|${b.d}`, b);
-    const balls = [];
-    const need = (h, d) => {
-      const old = pos.get(`${h.id}|${d}`);
-      balls.push(old || { id: uid(), h: h.id, d, s: 0.86 + Math.random() * 0.28, fx: Math.random(), fy: (W.floor || 800) + 60 + Math.random() * 200 });
-    };
-    for (const h of habits) {
-      if (h.type === 'keep') {
-        for (const d of Object.keys(h.done).sort()) if (d <= t) need(h, d);
-      } else if (h.settled) {
-        for (let d = h.created, g = 0; d <= h.settled && d < t && g < 20000; d = shift(d, 1), g++) {
-          if (!h.slips[d]) need(h, d);
-        }
-      }
-    }
-    return { habits, balls, deleted, updatedAt: Math.max(local.updatedAt || 0, remote.updatedAt || 0) };
+    // ball positions belong to this device; the balls themselves are rebuilt from the history
+    return { habits, balls: local.balls, deleted, updatedAt: Math.max(local.updatedAt || 0, remote.updatedAt || 0) };
   }
 
   // compare only what matters (not ball positions), independent of key order
@@ -1293,6 +1392,7 @@
     const t = dayKey();
     const d = n === 0 ? t : shift(shownDay(), n);
     viewDay = d < t ? d : null;
+    showYear(yearOf(d));
     showDate();
     syncRows();
   }
@@ -1306,6 +1406,7 @@
   });
   function checkDay() {
     if (dayKey() === today) return;
+    if (yearOf(dayKey()) !== yearOf(today) && year === yearOf(today)) showYear(yearOf(dayKey())); // happy new year
     today = dayKey();
     if (viewDay && viewDay >= today) viewDay = null;
     showDate(); settle(); syncRows();
@@ -1351,7 +1452,15 @@
       return 'imported';
     },
     // used by sync.js
-    getData: snapshot,
+    getData: () => ({ ...snapshot(), balls: undefined }),
+    // balls per habit for each year, for friends
+    counts() {
+      const years = {};
+      state.habits.forEach((h, i) => {
+        for (const d of earned(h)) (years[yearOf(d)] ||= state.habits.map(() => 0))[i]++;
+      });
+      return years;
+    },
     pit: setPit,
     shade,
     replace: replaceAll,

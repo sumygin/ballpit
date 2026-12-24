@@ -328,6 +328,48 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--muted-hover
 #tools button[hidden] { display: none; }
 #account { margin-left: auto; }
 
+/* ---------- year scrollbar ---------- */
+
+#years {
+  --w: min(62px, calc((100vw - 48px) / var(--n, 1)));
+  position: fixed;
+  top: calc(20px + env(safe-area-inset-top, 0px));
+  left: calc(var(--sw) + (100vw - var(--sw)) / 2);
+  transform: translateX(-50%);
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--chip);
+  cursor: grab;
+  touch-action: none;
+}
+#years[hidden] { display: none; }
+#years.held { cursor: grabbing; }
+#yearRow { position: relative; display: flex; }
+#yearRow span {
+  width: var(--w);
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 26px;
+  font-variant-numeric: tabular-nums;
+  color: var(--soft);
+  transition: color .2s ease, transform .35s cubic-bezier(.34, 1.7, .5, 1);
+}
+#yearRow span.on { color: var(--ink); transform: scale(1.06); }
+#yearThumb {
+  position: absolute;
+  left: 4px; top: 4px;
+  width: var(--w); height: 26px;
+  border-radius: 999px;
+  background: var(--card);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .14);
+  translate: calc(var(--at, 0) * var(--w)) 0;
+  transition: translate .45s cubic-bezier(.34, 1.7, .5, 1), scale .35s cubic-bezier(.34, 1.7, .5, 1);
+}
+#years.held #yearThumb { scale: 1.1 1.18; transition: translate .06s linear, scale .2s ease; }
+@media (prefers-color-scheme: dark) { #yearThumb { background: #454542; } }
+@media (prefers-reduced-motion: reduce) { #yearThumb, #yearRow span { transition: none; } }
+
 /* ---------- calendar ---------- */
 
 #cal, .overlay {
@@ -536,6 +578,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--muted-hover
   #side > :not(#list) { flex: none; }
   .name span, #inp { font-size: 26px; }
   #tools { padding-top: 16px; }
+  #years { position: relative; top: auto; left: auto; transform: none; align-self: center; margin-top: 12px; }
   .card { padding: 22px 18px 18px; border-radius: 22px; }
   .gridin { --cell: 11px; --gap: 2px; }
   .calhead { flex-wrap: wrap; }

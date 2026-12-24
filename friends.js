@@ -2,7 +2,7 @@
 // you can see each other's balls: alone, in one pit, or in a pit each.
 //
 //   friends/{your email}  { list: [emails] }             only you can read it
-//   shared/{your email}   { name, balls: [n per habit] } readable by the people on your list
+//   shared/{your email}   { name, balls: [n per habit], years: { 2026: [n per habit] } } readable by the people on your list
 //
 // Habit names and history are never shared.
 
@@ -27,11 +27,13 @@ export function startFriends({ db, fs, user, api }) {
   const remember = () => { try { localStorage.setItem(PREFS, JSON.stringify(prefs)); } catch (e) { /* ignore */ } };
   const failed = (e) => alert(`Friends: ${e.code || e.message}. Are the Firestore rules in SETUP.md published?`);
 
+  const tidy = (counts) => (Array.isArray(counts) ? counts : []).slice(0, 40).map((n) => Math.max(0, n | 0));
+
   function show() {
     const chosen = list
       .map((id, i) => ({ id, slot: i + 1, ...data.get(id) }))
       .filter((f) => !prefs.off.includes(f.id) && Array.isArray(f.balls))
-      .map((f) => ({ id: f.id, slot: f.slot, name: String(f.name || f.id), balls: f.balls.slice(0, 40).map((n) => Math.max(0, n | 0)) }));
+      .map((f) => ({ id: f.id, slot: f.slot, name: String(f.name || f.id), balls: tidy(f.balls), years: f.years && Object.fromEntries(Object.entries(f.years).map(([y, n]) => [y, tidy(n)])) }));
     api.pit(prefs.view, chosen);
     render();
   }
@@ -82,10 +84,11 @@ export function startFriends({ db, fs, user, api }) {
   // your ball count per habit; nothing is published until you have a friend
   function publish() {
     if (!list.length) return;
-    const { habits, balls } = api.getData();
+    const years = api.counts();
     const next = {
       name: (user.displayName || me).split(' ')[0],
-      balls: habits.map((h) => balls.filter((b) => b.h === h.id).length),
+      balls: Object.values(years).reduce((sum, y) => y.map((n, i) => n + (sum[i] || 0)), []), // all years, for older versions
+      years,
     };
     const json = JSON.stringify(next);
     if (json === published) return;
