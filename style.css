@@ -325,7 +325,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--muted-hover
   box-shadow: inset 0 0 0 1px var(--line);
   transition: background .2s ease, color .2s ease;
 }
-#freq, #calFreq {
+#freq, #calFreq, #calType {
   appearance: none; -webkit-appearance: none;
   font: inherit; font-size: 12px;
   letter-spacing: .06em;
@@ -339,7 +339,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--muted-hover
 }
 #freq { margin-left: auto; }
 #freq[hidden] { display: none; }
-#calFreq { background: var(--chip); color: var(--ink); box-shadow: none; }
+#calFreq, #calType { background: var(--chip); color: var(--ink); box-shadow: none; }
 .seg button.on { background: var(--ink); color: var(--bg); box-shadow: none; }
 
 #tools {

@@ -200,12 +200,25 @@
   const yearOf = (d) => +d.slice(0, 4);
   let year = yearOf(dayKey());
 
+  // h.types = [{ from: date, type }], oldest first, once a habit has been switched between keep and quit.
+  // Each day is judged by the type it had then, so switching never rewrites earlier results.
+  function typeOn(h, d) {
+    if (!h.types) return h.type;
+    let type = h.types[0].type;
+    for (const s of h.types) if (s.from <= d) type = s.type;
+    return type;
+  }
+  const everQuit = (h) => h.type === 'quit' || !!h.types?.some((s) => s.type === 'quit');
+
   // every day of a habit that has a ball
   function earned(h, t = dayKey()) {
-    if (h.type === 'keep') return Object.keys(h.done).filter((d) => d <= t).sort();
-    const out = [];
-    if (h.settled) for (let d = h.created, g = 0; d <= h.settled && d < t && g < 20000; d = shift(d, 1), g++) if (!h.slips[d]) out.push(d);
-    return out;
+    const out = new Set(Object.keys(h.done).filter((d) => d <= t && typeOn(h, d) === 'keep'));
+    if (everQuit(h) && h.settled) {
+      for (let d = h.created, g = 0; d <= h.settled && d < t && g < 20000; d = shift(d, 1), g++) if (typeOn(h, d) === 'quit' && !h.slips[d]) out.add(d);
+    }
+    // ticked today, then switched to quit: the ball stays
+    if (h.done[t] && typeOn(h, t) === 'quit' && !h.slips[t]) out.add(t);
+    return [...out].sort();
   }
 
   // call before changing a day, so the pit is already on its year when the ball drops or pops
@@ -842,13 +855,13 @@
   const monday = (k) => shift(k, -weekday(k));
   function perOf(h, d) {
     let per = 7;
-    if (h.type === 'keep' && Array.isArray(h.sched)) for (const s of h.sched) if (s.from <= d) per = s.per;
+    if (typeOn(h, d) === 'keep' && Array.isArray(h.sched)) for (const s of h.sched) if (s.from <= d) per = s.per;
     return per;
   }
 
   // call the result once per day, in order from `first`: was the week won on this day, or lost at its end?
   function weekWalker(h, first) {
-    if (h.type !== 'keep' || !Array.isArray(h.sched) || !h.sched.length) return () => ({ weekly: false, won: false, lost: false });
+    if (!Array.isArray(h.sched) || !h.sched.length) return () => ({ weekly: false, won: false, lost: false });
     const now = dayKey(), born = monday(h.created);
     let mon = monday(first), wd = 0, count = 0, done = false;
     const next = (d) => {
@@ -858,7 +871,7 @@
       const won = weekly && !done && count >= per;
       if (won) done = true;
       // the week it was added, a week the schedule changed in, and a week that isn't over can't be lost
-      const lost = weekly && wd === 6 && !done && d < now && mon !== born && !h.sched.some((s) => s.from > mon && s.from <= d);
+      const lost = weekly && wd === 6 && !done && d < now && mon !== born && ![...h.sched, ...(h.types || [])].some((s) => s.from > mon && s.from <= d);
       wd = (wd + 1) % 7;
       return { weekly, won, lost };
     };
@@ -882,6 +895,26 @@
     touch();
   }
 
+  function changeType(h, type) {
+    if (type === h.type) return;
+    settle(); // hand out what the old type has earned first
+    const t = dayKey();
+    const past = h.created < t || Object.keys(h.done).some((d) => d < t);
+    const list = past ? (h.types || [{ from: ALWAYS, type: h.type }]).filter((s) => s.from < t) : [];
+    if (list.length && list[list.length - 1].type !== type) list.push({ from: t, type });
+    h.type = type;
+    if (list.length > 1) h.types = list; else delete h.types;
+    h.settled = everQuit(h) ? shift(t, -1) : null;
+    mark(h, 'meta', 'type');
+    syncRows();
+    refreshCal();
+    buildLevels();
+    touch();
+  }
+
+  // was this day a success? a quit day is earned once it's over
+  const succeeded = (h, d) => (typeOn(h, d) === 'keep' ? !!h.done[d] : d >= h.created && !h.slips[d] && (d < dayKey() || !!h.done[d]));
+
   /* ================= levels ================= */
   // h.prog = { levels: [names], n: days in a row to level up, nw: the same in weeks, anchors: [{ from: date, level }] }
   // The level is worked out from the day history every time, so undo, calendar edits and sync
@@ -904,7 +937,7 @@
       }
       const w = week(d);
       if (w.weekly !== weekly) { weekly = w.weekly; run = 0; } // days and weeks don't add up
-      const ok = h.type === 'keep' ? !!h.done[d] : d >= h.created && !h.slips[d] && d < dayKey(); // a quit day is earned once it's over
+      const ok = succeeded(h, d);
       if (weekly) {
         if (ok) dayLevel[d] = level + 1;
         if (w.won) { run++; if (run >= nw && level < last) { level++; run = 0; } }
@@ -912,7 +945,7 @@
         continue;
       }
       // today isn't over yet: an unticked keep day or an unslipped quit day can't break anything
-      const pending = !ok && d === t && t === dayKey() && !(h.type === 'quit' && h.slips[d]);
+      const pending = !ok && d === t && t === dayKey() && !(typeOn(h, d) === 'quit' && h.slips[d]);
       if (ok) {
         dayLevel[d] = level + 1;
         run++;
@@ -944,7 +977,7 @@
   // days (or won weeks) in a row: a miss resets the streak (level progress only drops by one, see progress())
   function streaks(h, t) {
     let cur = 0, best = 0, wk = 0, bestWk = 0, weekly = false;
-    let d = h.type === 'keep' ? Object.keys(h.done).reduce((min, k) => (k < min ? k : min), h.created) : h.created;
+    let d = Object.keys(h.done).reduce((min, k) => (k < min ? k : min), h.created);
     const week = weekWalker(h, d);
     for (let g = 0; d <= t && g < 20000; d = shift(d, 1), g++) {
       const w = week(d);
@@ -953,16 +986,17 @@
       if (w.won) wk++;
       else if (w.lost) wk = 0;
       bestWk = Math.max(bestWk, wk);
-      const ok = h.type === 'keep' ? !!h.done[d] : !h.slips[d];
+      const quit = typeOn(h, d) === 'quit';
+      const ok = quit ? d >= h.created && !h.slips[d] : !!h.done[d];
       if (ok) cur++;
-      else if (h.type === 'quit' || d < t || t < dayKey()) cur = 0; // only an unticked today can still be done
+      else if (quit || d < t || t < dayKey()) cur = 0; // only an unticked today can still be done
       best = Math.max(best, cur);
     }
-    return weekly ? { cur: wk, best: bestWk, weekly } : { cur, best, weekly };
+    return weekly ? { cur: wk, best: bestWk, weekly } : { cur, best, weekly, bestWk };
   }
 
   function metaText(h, t) {
-    if (h.type === 'keep') {
+    if (typeOn(h, t) === 'keep') {
       const s = streaks(h, t).cur, per = perOf(h, t);
       if (per < 7) {
         const mon = monday(t);
@@ -997,7 +1031,6 @@
     const meta = document.createElement('div');
     meta.className = 'meta';
     meta.innerHTML = '<i class="dot"></i><span class="type"></span><span class="txt"></span>';
-    meta.querySelector('.type').textContent = h.type;
 
     const acts = document.createElement('div');
     acts.className = 'acts';
@@ -1029,7 +1062,7 @@
     return {
       el, name, label, lvname,
       lvtag: lvname.querySelector('.lvtag'), lvtext: lvname.querySelector('.lvtext'), lvprog: lvname.querySelector('.lvprog'),
-      txt: meta.querySelector('.txt'), level: null,
+      txt: meta.querySelector('.txt'), type: meta.querySelector('.type'), level: null,
     };
   }
 
@@ -1043,7 +1076,8 @@
     for (const h of state.habits) {
       let r = rows.get(h.id);
       if (!r) { r = makeRow(h); rows.set(h.id, r); list.appendChild(r.el); }
-      const filled = h.type === 'keep' ? !!h.done[t] : t >= h.created && !h.slips[t];
+      r.type.textContent = typeOn(h, t);
+      const filled = typeOn(h, t) === 'keep' ? !!h.done[t] : t >= h.created && !h.slips[t];
       r.el.classList.toggle('filled', filled);
       r.el.style.setProperty('--c', colorOf(h));
       if (r.label.textContent !== h.name) r.label.textContent = h.name;
@@ -1101,8 +1135,8 @@
     const now = yearOf(dayKey());
     let first = now;
     for (const h of state.habits) {
-      if (h.type === 'quit') first = Math.min(first, yearOf(h.created));
-      else for (const d in h.done) first = Math.min(first, yearOf(d));
+      if (everQuit(h)) first = Math.min(first, yearOf(h.created));
+      for (const d in h.done) first = Math.min(first, yearOf(d));
     }
     for (const [, d] of ghostDays()) first = Math.min(first, yearOf(d));
     first = Math.min(first, year);
@@ -1173,7 +1207,7 @@
     picking = false;
     if (viewDay) {
       // a quit habit wasn't tracked before it was added, so there's nothing to tick
-      if (h.type === 'quit' && viewDay < h.created) return;
+      if (typeOn(h, viewDay) === 'quit' && viewDay < h.created) return;
       return setDay(h, viewDay);
     }
     toggleToday(h);
@@ -1188,7 +1222,10 @@
       mark(h, 'done', t);
     } else {
       if (h.slips[t]) delete h.slips[t];
-      else h.slips[t] = true;
+      else {
+        h.slips[t] = true;
+        if (h.done[t]) { delete h.done[t]; mark(h, 'done', t); removeBall(h.id, t); }
+      }
       mark(h, 'slips', t);
     }
     syncRows();
@@ -1254,7 +1291,7 @@
 
   function dayState(h, d, t) {
     if (d > t) return 'future';
-    if (h.type === 'keep') return h.done[d] ? 'on' : 'off';
+    if (typeOn(h, d) === 'keep') return h.done[d] ? 'on' : 'off';
     if (d < h.created) return 'pre';
     return h.slips[d] ? 'off' : 'on';
   }
@@ -1321,10 +1358,10 @@
       e.className = `c ${st}${e.dataset.d === t ? ' today' : ''}`;
       e.disabled = st === 'future';
     }
-    const { cur, best, weekly } = streaks(h, t);
+    const { cur, best, weekly, bestWk } = streaks(h, t);
     const noun = h.type === 'keep' ? 'done' : 'clean';
     $('#calStats').textContent =
-      `${count} day${count === 1 ? '' : 's'} ${noun} in ${calYear} · current streak ${cur} · best ${best}${weekly ? ' weeks' : ''}`;
+      `${count} day${count === 1 ? '' : 's'} ${noun} in ${calYear} · current streak ${cur} · best ${best}${weekly ? ' weeks' : ''}${h.types && bestWk ? ` · best ${bestWk} weeks` : ''}`; // weeks won before a switch still show
     refreshLevels();
   }
 
@@ -1390,6 +1427,7 @@
     const weekly = perOf(h, dayKey()) < 7;
     advN.value = (h.prog && (weekly ? h.prog.nw : h.prog.n)) || (weekly ? 4 : 7);
     $('#advUnit').textContent = weekly ? 'weeks in a row' : 'days in a row';
+    $('#calType').value = h.type;
     $('#freqRow').hidden = h.type !== 'keep';
     $('#calFreq').value = perOf(h, dayKey());
     refreshLevels();
@@ -1426,6 +1464,7 @@
     advN.value = v;
     changeProg(h, (p) => { p[weekly ? 'nw' : 'n'] = v; });
   });
+  $('#calType').addEventListener('change', (e) => { const h = habitById(calHabit); if (h) changeType(h, e.target.value); });
   $('#calFreq').addEventListener('change', (e) => { const h = habitById(calHabit); if (h) changeSched(h, +e.target.value); });
 
   // edit any past day from the calendar; balls appear/disappear to match
@@ -1434,7 +1473,7 @@
     if (d > t) return;
     if (d === t) return toggleToday(h);
     showYear(yearOf(d));
-    if (h.type === 'keep') {
+    if (typeOn(h, d) === 'keep') {
       if (h.done[d]) { delete h.done[d]; removeBall(h.id, d); }
       else { h.done[d] = true; sfx.pop(); if (!hasBall(h.id, d)) enqueue(h.id, d, 0); }
       mark(h, 'done', d);
@@ -1506,15 +1545,18 @@
     const created = [a.created, b.created].filter(Boolean).sort()[0];
     const settled = [a.settled, b.settled].filter(Boolean).sort().pop() || null;
     const newer = (key) => (((a.edits || {})[`meta:${key}`] || 0) >= ((b.edits || {})[`meta:${key}`] || 0) ? a : b);
+    const typed = newer('type'); // unswitched: this device's copy
     const recolor = b.recolor || a.recolor; // the cloud's (b) wins, so devices agree
     return {
-      ...b, ...a, // type: prefer this device's copy
+      ...b, ...a,
+      type: typed.type,
+      types: typed.types,
       ...(recolor && { color: recolor, recolor }),
       name: newer('name').name,
       prog: newer('prog').prog,
       sched: newer('sched').sched,
       created,
-      settled: (a.type || b.type) === 'quit' ? settled : null,
+      settled: everQuit(typed) ? settled : null,
       done: mergeKind(a, b, 'done'),
       slips: mergeKind(a, b, 'slips'),
       edits,
