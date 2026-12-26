@@ -64,10 +64,10 @@
     try {
       const s = JSON.parse(localStorage.getItem(KEY));
       if (s && Array.isArray(s.habits)) {
-        return { habits: s.habits, balls: Array.isArray(s.balls) ? s.balls : [], deleted: s.deleted || {}, updatedAt: s.updatedAt || 0, ballR: s.ballR };
+        return { habits: s.habits, balls: Array.isArray(s.balls) ? s.balls : [], deleted: s.deleted || {}, ghosts: s.ghosts || {}, updatedAt: s.updatedAt || 0, ballR: s.ballR };
       }
     } catch (e) { /* ignore */ }
-    return { habits: [], balls: [], deleted: {}, updatedAt: 0 };
+    return { habits: [], balls: [], deleted: {}, ghosts: {}, updatedAt: 0 };
   }
 
   const state = load();
@@ -156,6 +156,9 @@
   // one hue per person, one shade of it per habit
   const shade = (slot, i) => hslToHex(HUES[slot % HUES.length], 68, TONES[i % TONES.length]);
   const colorOf = (h) => (view === 'mine' ? h.color : shade(0, state.habits.indexOf(h)));
+  // state.ghosts = { habit id: [days] }: what a deleted habit earned stays in the pit, in white
+  const GHOST = '#FFFFFF';
+  const ghostDays = () => Object.entries(state.ghosts).flatMap(([id, days]) => days.map((d) => [id, d]));
   const zones = new Map();    // split view: owner -> { L, R }; '' is you
 
   const zoneOf = (b) => zones.get(b.o) || W;
@@ -519,7 +522,7 @@
   function makeBall(h, d, s, x, y, vx = 0, vy = 0) {
     const habit = habitById(h);
     return {
-      id: uid(), h, d, s, c: habit ? colorOf(habit) : '#999', o: '',
+      id: uid(), h, d, s, c: habit ? colorOf(habit) : GHOST, o: '',
       x, y, px: x - vx * H, py: y - vy * H,
       grow: 0, dying: false, die: 0, fresh: true, sp: 0, kickAt: 0, met: 0,
     };
@@ -527,7 +530,7 @@
 
   function enqueue(h, d, delay = 0) {
     if (yearOf(d) !== year) return; // it will be there when its year is shown
-    const first = !queue.length && !balls.some((b) => !b.o) && state.habits.reduce((n, x) => n + earned(x).length, 0) <= 1;
+    const first = !queue.length && !balls.some((b) => !b.o) && state.habits.reduce((n, x) => n + earned(x).length, ghostDays().length) <= 1;
     queue.push({ h, d, first, s: 0.86 + Math.random() * 0.28, at: performance.now() + delay });
   }
 
@@ -535,7 +538,7 @@
     for (let i = queue.length - 1; i >= 0; i--) {
       if (queue[i].at > now) continue;
       const q = queue.splice(i, 1)[0];
-      if (habitById(q.h)) spawn(q);
+      if (habitById(q.h) || state.ghosts[q.h]) spawn(q);
     }
   }
 
@@ -588,18 +591,18 @@
   // fill the pit with the shown year: known balls go back where they were, the rest drop in
   function restoreBalls() {
     const known = new Map(state.balls.map((b) => [`${b.h}|${b.d}`, b]));
-    const todo = state.habits.flatMap((h) => earned(h).filter((d) => yearOf(d) === year).map((d) => [h, d]));
+    const todo = state.habits.flatMap((h) => earned(h).map((d) => [h.id, d])).concat(ghostDays()).filter(([, d]) => yearOf(d) === year);
     R = targetR(todo.length);
     measurePit();
     const pitW = W.R - W.L, pitH = W.floor - lid();
     const was = state.ballR || clamp(Math.sqrt((0.5 * pitW * (W.floor - W.top)) / (Math.max(1, known.size) * Math.PI * 1.04)), 4, R);
     const grew = (R / was) ** 2; // same balls, other size: the pile is this much taller
-    for (const [h, d] of todo) {
-      const k = known.get(`${h.id}|${d}`);
+    for (const [id, d] of todo) {
+      const k = known.get(`${id}|${d}`);
       const x = W.L + (k?.fx ?? Math.random()) * pitW;
       let y = k ? W.floor - (k.fy ?? 0) * grew : lid() + (Math.random() - (W.desktop && !W.extra ? 1 : 0)) * pitH;
       if (y < lid() && (k || !W.desktop)) y = lid() + Math.random() * pitH; // saved in a taller pit
-      const b = makeBall(h.id, d, k?.s || 0.86 + Math.random() * 0.28, clamp(x, W.L, W.R), y);
+      const b = makeBall(id, d, k?.s || 0.86 + Math.random() * 0.28, clamp(x, W.L, W.R), y);
       b.id = k?.id || b.id;
       b.grow = k ? 1 : 0; b.fresh = false;
       balls.push(b);
@@ -655,7 +658,7 @@
     syncFriendBalls();
     for (const b of balls) {
       if (b.o) { const f = friends.find((x) => x.id === b.o); if (f) b.c = shade(f.slot, +b.h.split('#').pop()); }
-      else { const h = habitById(b.h); if (h) b.c = colorOf(h); }
+      else { const h = habitById(b.h); b.c = h ? colorOf(h) : GHOST; }
     }
     for (const [id, r] of rows) { const h = habitById(id); if (h) r.el.style.setProperty('--c', colorOf(h)); }
     if (before === `${view} ${friends.map((f) => f.id)}`) return;
@@ -724,6 +727,7 @@
   }
 
   let ringColor = '#f6f4ef';
+  const ghostEdge = 'rgba(0,0,0,.18)';
   const readRingColor = () => { ringColor = getComputedStyle(document.body).backgroundColor || ringColor; };
   try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', readRingColor); } catch (e) { /* old browsers */ }
 
@@ -805,6 +809,11 @@
       ctx.beginPath();
       ctx.arc(b.x, b.y, r, 0, Math.PI * 2);
       ctx.fill();
+      if (b.c === GHOST) {
+        ctx.strokeStyle = ghostEdge;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
 
       // one ring per level the day was completed at
       const lv = levelOf(b);
@@ -1095,6 +1104,7 @@
       if (h.type === 'quit') first = Math.min(first, yearOf(h.created));
       else for (const d in h.done) first = Math.min(first, yearOf(d));
     }
+    for (const [, d] of ghostDays()) first = Math.min(first, yearOf(d));
     first = Math.min(first, year);
     if (yearList[0] !== first || yearList.at(-1) !== now) {
       yearList = Array.from({ length: now - first + 1 }, (_, i) => first + i);
@@ -1102,7 +1112,7 @@
       for (const y of yearList) yearRow.appendChild(document.createElement('span')).textContent = y;
       yearsEl.style.setProperty('--n', yearList.length);
     }
-    yearsEl.hidden = !state.habits.length;
+    yearsEl.hidden = !state.habits.length && !ghostDays().length;
     const i = yearList.indexOf(year);
     yearsEl.style.setProperty('--at', i);
     yearsEl.setAttribute('aria-valuemin', first);
@@ -1202,10 +1212,11 @@
   }
 
   function deleteHabit(id) {
+    const gone = habitById(id);
+    if (gone && earned(gone).length) state.ghosts[id] = earned(gone);
     state.habits = state.habits.filter((h) => h.id !== id);
     state.deleted[id] = Date.now();
-    for (const b of balls) if (b.h === id) b.dying = true;
-    for (let i = queue.length - 1; i >= 0; i--) if (queue[i].h === id) queue.splice(i, 1);
+    for (const b of balls) if (b.h === id) b.c = GHOST;
     if (calHabit === id) closeCalendar();
     syncRows();
     touch();
@@ -1221,6 +1232,7 @@
     state.habits = obj.habits;
     if (Array.isArray(obj.balls)) state.balls = obj.balls; // cloud copies have none: keep this device's
     state.deleted = obj.deleted || {};
+    state.ghosts = obj.ghosts || {};
     state.updatedAt = obj.updatedAt || Date.now();
     balls = [];
     queue.length = 0;
@@ -1461,7 +1473,7 @@
 
   function snapshot() {
     save();
-    return JSON.parse(JSON.stringify({ habits: state.habits, balls: state.balls, deleted: state.deleted, updatedAt: state.updatedAt }));
+    return JSON.parse(JSON.stringify({ habits: state.habits, balls: state.balls, deleted: state.deleted, ghosts: state.ghosts, updatedAt: state.updatedAt }));
   }
 
   /* ================= merging two copies (sync) ================= */
@@ -1518,15 +1530,19 @@
     const L = byId(local.habits), Rm = byId(remote.habits);
     const order = [...L.keys(), ...[...Rm.keys()].filter((id) => !L.has(id))];
     const habits = [];
+    const ghosts = {};
+    const addGhosts = (id, days) => { if (days.length) ghosts[id] = [...new Set([...(ghosts[id] || []), ...days])].sort(); };
+    for (const from of [local, remote]) for (const [id, days] of Object.entries(from.ghosts || {})) addGhosts(id, days);
     for (const id of order) {
       const a = L.get(id), b = Rm.get(id);
       const h = a && b ? mergeHabit(a, b) : JSON.parse(JSON.stringify(a || b));
-      if (deleted[id] && deleted[id] >= lastEdit(h)) continue; // deleted after its last edit
+      if (deleted[id] && deleted[id] >= lastEdit(h)) { addGhosts(id, earned(h)); continue; } // deleted after its last edit
+      delete ghosts[id];
       habits.push(h);
     }
 
     // ball positions belong to this device; the balls themselves are rebuilt from the history
-    return { habits, balls: local.balls, deleted, updatedAt: Math.max(local.updatedAt || 0, remote.updatedAt || 0) };
+    return { habits, balls: local.balls, deleted, ghosts, updatedAt: Math.max(local.updatedAt || 0, remote.updatedAt || 0) };
   }
 
   // compare only what matters (not ball positions), independent of key order
@@ -1545,6 +1561,7 @@
       return x;
     }),
     d: data.deleted || {},
+    g: data.ghosts || {},
   });
   const sameData = (a, b) => canon(norm(a)) === canon(norm(b));
 
