@@ -493,9 +493,8 @@
         b.py = b.y + vy * REST;
         b.px = b.x - vx * FRICTION;
       }
-      const top = lid();
-      if (W.desktop) { if (b.y < top - 3000) { b.y = top - 3000; b.py = b.y; } }
-      else if (b.y < top + r) { b.y = top + r; b.py = b.y + vy * REST; }
+      const top = lid() - 3000; // thrown balls fly up out of sight (on phones behind the list, where draw() clips them)
+      if (b.y < top) { b.y = top; b.py = b.y; }
     }
   }
 
