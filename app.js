@@ -371,8 +371,11 @@
       seen = now;
     };
     setInterval(dropIfSlept, 2000);
+    const app = window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins.BallpitSound : null; // see CapacitorView.swift
     const ready = () => {
-      if (!AC || muted) return null;
+      if (muted) return null;
+      if (app) return { app, state: 'running', currentTime: performance.now() / 1000 };
+      if (!AC) return null;
       dropIfSlept();
       if (!ac) ac = new AC();
       if (ac.state !== 'running') ac.resume().catch(() => {}); // Safari says 'interrupted', not 'suspended'
@@ -381,8 +384,9 @@
     // browsers only allow audio after a tap or key press
     for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, ready, { passive: true });
 
-    function blip(a, type, f0, f1, dur, vol, delay = 0) {
-      const t = a.currentTime + delay;
+    function blip(a, type, f0, f1, dur, vol) {
+      if (a.app) return void a.app.play({ type, f0, f1, dur, vol }).catch(() => {});
+      const t = a.currentTime;
       const o = a.createOscillator(), g = a.createGain();
       o.type = type;
       o.frequency.setValueAtTime(f0, t);

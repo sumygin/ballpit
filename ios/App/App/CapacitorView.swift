@@ -1,10 +1,80 @@
 import SwiftUI
 import Capacitor
+import AVFoundation
 
 public struct CapacitorView: UIViewControllerRepresentable {
     public func makeUIViewController(context: Context) -> CAPBridgeViewController {
-        CAPBridgeViewController()
+        BallpitViewController()
     }
 
     public func updateUIViewController(_ vc: CAPBridgeViewController, context: Context) {}
+}
+
+class BallpitViewController: CAPBridgeViewController {
+    override func capacitorDidLoad() {
+        bridge?.registerPluginInstance(BallpitSoundPlugin())
+    }
+}
+
+// The app's sounds, played natively: audible with the silent switch on, mixed with the user's music,
+// and no "now playing" banner (web audio can't do all three). app.js decides what to play.
+class BallpitSoundPlugin: CAPPlugin, CAPBridgedPlugin {
+    let identifier = "BallpitSoundPlugin"
+    let jsName = "BallpitSound"
+    let pluginMethods: [CAPPluginMethod] = [CAPPluginMethod(name: "play", returnType: CAPPluginReturnPromise)!]
+
+    private let engine = AVAudioEngine()
+    private let format = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1)!
+    private var players: [AVAudioPlayerNode] = []
+    private var next = 0
+
+    private func start() throws {
+        if engine.isRunning { return }
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(.playback, options: .mixWithOthers)
+        try session.setActive(true)
+        if players.isEmpty {
+            for _ in 0..<12 {
+                let player = AVAudioPlayerNode()
+                engine.attach(player)
+                engine.connect(player, to: engine.mainMixerNode, format: format)
+                players.append(player)
+            }
+        }
+        try engine.start()
+    }
+
+    // one blip, the same shape as blip() in app.js: a falling tone with a fast attack and fade
+    @objc func play(_ call: CAPPluginCall) {
+        let triangle = call.getString("type") == "triangle"
+        let f0 = call.getDouble("f0") ?? 440
+        let f1 = call.getDouble("f1") ?? 220
+        let dur = call.getDouble("dur") ?? 0.1
+        let vol = call.getDouble("vol") ?? 0.1
+        do { try start() } catch { return call.reject("no audio", nil, error) }
+
+        let rate = format.sampleRate
+        let count = AVAudioFrameCount(max(1, min(dur, 1) * rate))
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: count),
+              let out = buffer.floatChannelData?[0] else { return call.reject("no buffer") }
+        buffer.frameLength = count
+        let attack = 0.004, floor = 0.0001
+        var phase = 0.0
+        for i in 0..<Int(count) {
+            let t = Double(i) / rate
+            let freq = f0 * pow(f1 / f0, min(1, t / (dur * 0.8)))
+            let gain = t < attack
+                ? floor * pow(vol / floor, t / attack)
+                : vol * pow(floor / vol, (t - attack) / max(0.001, dur - attack))
+            let wave = triangle ? 2 / Double.pi * asin(sin(phase)) : sin(phase)
+            out[i] = Float(wave * gain)
+            phase += 2 * Double.pi * freq / rate
+        }
+
+        let player = players[next]
+        next = (next + 1) % players.count
+        player.scheduleBuffer(buffer, at: nil, options: .interrupts)
+        player.play()
+        call.resolve()
+    }
 }
