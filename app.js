@@ -73,9 +73,13 @@
   const state = load();
   const habitById = (id) => state.habits.find((h) => h.id === id);
 
+  // AWAY: what was set aside while signed out. WIPED: when the pit was last emptied, by any tab.
+  const AWAY = 'ballpit.away', WIPED = 'ballpit.wiped';
+  let wiped = localStorage.getItem(WIPED);
+
   let erased = false;
   function save() {
-    if (erased) return; // leaving the page must not write it all back
+    if (erased || catchUp()) return; // leaving the page must not write it all back
     const z = zones.get('') || W;
     const pitW = z.R - z.L || 1;
     const live = balls
@@ -1263,9 +1267,10 @@
   function replaceAll(obj) {
     if (!obj || !Array.isArray(obj.habits)) throw new Error('Not ballpit data');
     obj = JSON.parse(JSON.stringify(obj)); // never share objects with the caller (e.g. sync's copy of the cloud)
+    catchUp();
     closeCalendar(true);
     picking = false;
-    try { localStorage.setItem(KEY + '.backup', JSON.stringify(snapshot())); } catch (e) { /* ignore */ }
+    try { localStorage.setItem(KEY + '.backup', JSON.stringify(copy())); } catch (e) { /* ignore */ }
     state.habits = obj.habits;
     if (Array.isArray(obj.balls)) state.balls = obj.balls; // cloud copies have none: keep this device's
     state.deleted = obj.deleted || {};
@@ -1282,6 +1287,54 @@
     R = targetR();
     settle();
     save();
+  }
+
+  /* ---------- signed out ---------- */
+
+  // Signed out, the pit is empty, so it gets noticed. What may not be in the cloud yet is set aside
+  // under AWAY until the next sign-in; only what the cloud confirmed is deleted.
+  const nothing = () => ({ habits: [], balls: [], deleted: {}, ghosts: {} });
+  const readAway = () => { try { return JSON.parse(localStorage.getItem(AWAY)); } catch (e) { return null; } };
+
+  function emptyPit() {
+    replaceAll(nothing());
+    localStorage.removeItem(KEY + '.backup'); // replaceAll just copied everything there
+  }
+  const holding = () => state.habits.length > 0 || Object.keys(state.ghosts).length > 0;
+  function setAside() {
+    if (!holding()) return true;
+    const mine = copy(), old = readAway();
+    try { localStorage.setItem(AWAY, JSON.stringify(old ? mergeData(mine, old) : mine)); return true; } catch (e) { return false; }
+  }
+  function markWiped() {
+    wiped = String(Date.now());
+    localStorage.setItem(WIPED, wiped);
+  }
+  // another tab emptied the pit: this one must follow, not write its copy back
+  function catchUp() {
+    const now = localStorage.getItem(WIPED);
+    if (now === wiped) return false;
+    wiped = now;
+    if (localStorage.getItem(AWAY) && !setAside()) return false;
+    emptyPit();
+    return true;
+  }
+  function stash() {
+    if (!holding() || !setAside()) return; // no room to set it aside: keep showing it
+    markWiped();
+    emptyPit();
+  }
+  function unstash() {
+    catchUp();
+    const old = readAway();
+    if (!old) return;
+    replaceAll(mergeData(copy(), old));
+    localStorage.removeItem(AWAY);
+  }
+  function forget() {
+    localStorage.removeItem(AWAY);
+    markWiped();
+    emptyPit();
   }
 
   /* ================= calendar ================= */
@@ -1510,9 +1563,10 @@
 
   /* ================= a copy of everything ================= */
 
+  const copy = () => JSON.parse(JSON.stringify({ habits: state.habits, balls: state.balls, deleted: state.deleted, ghosts: state.ghosts, updatedAt: state.updatedAt }));
   function snapshot() {
     save();
-    return JSON.parse(JSON.stringify({ habits: state.habits, balls: state.balls, deleted: state.deleted, ghosts: state.ghosts, updatedAt: state.updatedAt }));
+    return copy();
   }
 
   /* ================= merging two copies (sync) ================= */
@@ -1727,10 +1781,10 @@
   addEventListener('pagehide', save);
   // another tab saved: take in what it has, or this tab's next save would erase it
   addEventListener('storage', (e) => {
-    if (erased || e.key !== KEY || !e.newValue) return;
+    if (erased || catchUp() || e.key !== KEY || !e.newValue) return;
     let other;
     try { other = JSON.parse(e.newValue); } catch (err) { return; }
-    const mine = snapshot();
+    const mine = copy(); // not snapshot(): that saves, and the tabs would answer each other forever
     const merged = mergeData(mine, other);
     if (!sameData(merged, mine)) replaceAll(merged);
   });
@@ -1819,6 +1873,9 @@
     pit: setPit,
     shade,
     replace: replaceAll,
+    stash,
+    unstash,
+    forget,
     merge: mergeData,
     same: sameData,
     onChange(fn) { changeListeners.push(fn); },

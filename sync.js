@@ -11,6 +11,7 @@ import config from './firebase-config.js';
 const FB = 'https://www.gstatic.com/firebasejs/13.5.1'; // keep the same as in package.json (npm run check:sync checks);
 const BACKUP_DAY = 'ballpit.lastCloudBackup';
 const SYNCED = 'ballpit.synced';     // uid this device has synced with: if its cloud copy vanishes, the account was deleted
+const AWAY = 'ballpit.away';         // balls set aside while signed out (see app.js)
 const DELETING = 'ballpit.deleting'; // uid whose deletion has started, so an interrupted one can only be finished
 
 import { startFriends } from './friends.js';
@@ -76,7 +77,8 @@ async function start() {
       btn.textContent = localStorage.getItem(DELETING) === user.uid ? 'finish deleting account' : first;
       btn.title = `Synced with ${user.email}`;
     } else {
-      btn.textContent = 'sign in with Google';
+      const away = localStorage.getItem(AWAY);
+      btn.textContent = away ? 'signed out: sign in to see your balls' : 'sign in with Google';
       btn.title = 'Sync your habits across devices';
     }
   }
@@ -195,11 +197,28 @@ async function start() {
     else {
       step(`Synced with ${user.email}`, 'sign out', async () => {
         closeBox();
-        try { if (native) await google.signOut(); await signOut(auth); } catch (e) { alert(`Could not sign out: ${e.code || e.message}`); }
+        await leave();
       }, 'delete account', askDelete);
     }
     box.hidden = false;
     requestAnimationFrame(() => requestAnimationFrame(() => box.classList.add('open')));
+  }
+  // signing out on purpose: delete this device's copy only once the cloud surely has all of it
+  async function leave() {
+    let saved = false;
+    if (ready) {
+      try { await sync(); saved = !stopped; } catch (e) { console.warn('Ballpit: not synced before sign-out', e); }
+    }
+    const synced = localStorage.getItem(SYNCED);
+    if (saved) localStorage.removeItem(SYNCED); // so the sign-out below has nothing to set aside
+    try {
+      if (native) await google.signOut();
+      await signOut(auth);
+    } catch (e) {
+      if (saved && synced) localStorage.setItem(SYNCED, synced);
+      return alert(`Could not sign out: ${e.code || e.message}`);
+    }
+    if (saved) { api.forget(); render(); }
   }
   function askDelete() {
     step('Delete your account for good? This removes your synced habits, every daily backup, your friends list and your sign-in. It cannot be undone. Google will ask you to confirm it is you.',
@@ -298,7 +317,14 @@ async function start() {
     ready = false;
     user = u;
     stopped = false;
-    if (!u) return render();
+    const synced = localStorage.getItem(SYNCED);
+    if (!u) {
+      // signed out without asking (or before the cloud had everything): hide, don't delete.
+      // Once only, so habits added while signed out stay on screen.
+      if (synced && !localStorage.getItem(AWAY)) api.stash();
+      return render();
+    }
+    if (!synced || synced === u.uid) api.unstash(); // never into someone else's account
     await connect();
   });
 
