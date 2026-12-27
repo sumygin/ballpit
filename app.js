@@ -1725,6 +1725,15 @@
   }
   document.addEventListener('pointerleave', () => { pointer.on = false; });
   addEventListener('pagehide', save);
+  // another tab saved: take in what it has, or this tab's next save would erase it
+  addEventListener('storage', (e) => {
+    if (erased || e.key !== KEY || !e.newValue) return;
+    let other;
+    try { other = JSON.parse(e.newValue); } catch (err) { return; }
+    const mine = snapshot();
+    const merged = mergeData(mine, other);
+    if (!sameData(merged, mine)) replaceAll(merged);
+  });
   document.addEventListener('visibilitychange', () => { if (document.hidden) save(); else checkDay(); });
   setInterval(save, 5000);
   setInterval(checkDay, 30000);
