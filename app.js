@@ -554,10 +554,16 @@
     queue.push({ h, d, first, s: 0.86 + Math.random() * 0.28, at: performance.now() + delay });
   }
 
+  const dropping = () => queue.some((q) => q.drop !== undefined);
+
   function processQueue(now) {
-    for (let i = queue.length - 1; i >= 0; i--) {
-      if (queue[i].at > now) continue;
-      const q = queue.splice(i, 1)[0];
+    let dropped = 0;
+    for (let i = 0; i < queue.length;) {
+      const q = queue[i];
+      // a few per frame: after a spell in the background they are all due at once
+      if (q.at > now || (q.drop !== undefined && dropped >= 8)) { i++; continue; }
+      queue.splice(i, 1);
+      if (q.drop !== undefined) dropped++;
       if (habitById(q.h) || state.ghosts[q.h]) spawn(q);
     }
   }
@@ -566,6 +572,13 @@
     const row = rows.get(q.h);
     const r = R * q.s;
     let x, y, vx, vy;
+    if (q.drop !== undefined) { // refilling the pit: just fall in from above, no fanfare
+      const z = zones.get('') || W;
+      const b = makeBall(q.h, q.d, q.s, z.L + r + Math.random() * Math.max(0, z.R - z.L - 2 * r), W.top - r - q.drop * W.extra, (Math.random() - 0.5) * 120, 200);
+      b.grow = 1; b.fresh = false;
+      balls.push(b);
+      return;
+    }
     if (row) {
       const rc = row.label.getBoundingClientRect();
       if (W.desktop) {
@@ -609,7 +622,8 @@
   }
 
   // fill the pit with the shown year: known balls go back where they were, the rest drop in
-  function restoreBalls() {
+  // drop: let them fall in one after another, oldest first, instead of putting them back where they lay
+  function restoreBalls(drop = false) {
     const known = new Map(state.balls.map((b) => [`${b.h}|${b.d}`, b]));
     const todo = state.habits.flatMap((h) => earned(h).map((d) => [h.id, d])).concat(ghostDays()).filter(([, d]) => yearOf(d) === year);
     R = targetR(todo.length);
@@ -617,6 +631,12 @@
     const pitW = W.R - W.L, pitH = W.floor - lid();
     const was = state.ballR || clamp(Math.sqrt((0.5 * pitW * (W.floor - W.top)) / (Math.max(1, known.size) * Math.PI * 1.04)), 4, R);
     const grew = (R / was) ** 2; // same balls, other size: the pile is this much taller
+    if (drop) {
+      todo.sort((a, b) => (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
+      const now = performance.now(), gap = Math.min(60, 3000 / todo.length);
+      todo.forEach(([h, d], i) => queue.push({ h, d, first: false, s: known.get(`${h}|${d}`)?.s || 0.86 + Math.random() * 0.28, at: now + i * gap, drop: i / todo.length }));
+      return;
+    }
     for (const [id, d] of todo) {
       const k = known.get(`${id}|${d}`);
       const x = W.L + (k?.fx ?? Math.random()) * pitW;
@@ -635,7 +655,8 @@
   // quit habits: every fully completed day without a tap earns a ball
   function settle() {
     const t = dayKey();
-    let delay = 500, added = 0;
+    // days earned since last time are the newest: they come after any still falling in
+    let delay = Math.max(500, ...queue.map((q) => q.at - performance.now() + 160)), added = 0;
     for (const h of state.habits) {
       if (h.type !== 'quit') continue;
       let d = shift(h.settled || shift(h.created, -1), 1);
@@ -1279,13 +1300,14 @@
     state.deleted = obj.deleted || {};
     state.ghosts = obj.ghosts || {};
     state.updatedAt = obj.updatedAt || Date.now();
+    const refill = dropping() || !balls.some((b) => !b.o); // nothing on screen yet, or still falling in
     balls = [];
     queue.length = 0;
     for (const r of rows.values()) r.el.remove();
     rows.clear();
     syncRows();
     layout(); // a longer or shorter list changes the pit
-    restoreBalls();
+    restoreBalls(refill);
     syncFriendBalls();
     R = targetR();
     settle();
@@ -1922,7 +1944,7 @@
   recolorOld();
   syncRows();
   layout(); // the list is filled now, so the pit under it has its real size
-  restoreBalls();
+  restoreBalls(true);
   save();
   R = targetR();
   settle();
