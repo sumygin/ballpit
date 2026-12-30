@@ -359,7 +359,7 @@
 
   // synthesised sounds (Web Audio): a soft pop for completing a habit, a tiny tick for ball hits
   const sfx = (() => {
-    let ac = null, lastTick = 0, muted = false;
+    let ac = null, early = false, lastTick = 0, muted = false;
     try { muted = localStorage.getItem('ballpit.muted') === '1'; } catch (e) { /* ignore */ }
     const AC = window.AudioContext || window.webkitAudioContext;
     // after the computer sleeps, the old context can claim to be running and still play nothing,
@@ -377,16 +377,25 @@
       if (app) return { app, state: 'running', currentTime: performance.now() / 1000 };
       if (!AC) return null;
       dropIfSlept();
-      // a context made before the first tap or key press (the balls refilling after a reload hit each
-      // other) can stay silent for good, so don't make one until the page has been touched
-      if (!ac && navigator.userActivation?.hasBeenActive === false) return null;
-      if (!ac) ac = new AC();
+      if (!ac) {
+        ac = new AC();
+        early = navigator.userActivation?.hasBeenActive === false;
+      }
       if (ac.state !== 'running') ac.resume().catch(() => {}); // Safari says 'interrupted', not 'suspended'
       return ac;
     };
     // browsers only allow audio after a tap or key press
     // a finger only counts once it lifts (pointerup), a mouse as soon as it presses
-    for (const ev of ['pointerdown', 'pointerup', 'keydown']) addEventListener(ev, ready, { passive: true });
+    // the balls refilling after a reload ask for sound before that. Some browsers allow it, but where
+    // one doesn't, that early context can stay silent for good, so the first touch replaces it
+    const touched = () => {
+      if (early && navigator.userActivation.hasBeenActive) {
+        early = false;
+        if (ac && ac.state !== 'running') { ac.close().catch(() => {}); ac = null; lastTick = 0; }
+      }
+      ready();
+    };
+    for (const ev of ['pointerdown', 'pointerup', 'keydown']) addEventListener(ev, touched, { passive: true });
 
     function blip(a, type, f0, f1, dur, vol) {
       if (a.app) return void a.app.play({ type, f0, f1, dur, vol }).catch(() => {});
