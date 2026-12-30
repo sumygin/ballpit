@@ -182,7 +182,7 @@
   const ctx = canvas.getContext('2d');
   const side = $('#side');
   let dpr = 1;
-  const W = { L: 0, R: 0, top: 0, floor: 0, extra: 0, desktop: true }; // extra: how far the pit goes on above the screen
+  const W = { L: 0, R: 0, top: 0, floor: 0, corner: 0, desktop: true }; // corner: how round the bottom of the pit is
 
   function layout() {
     dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -192,17 +192,28 @@
     W.desktop = innerWidth >= 720;
     W.L = W.desktop ? side.getBoundingClientRect().right : 0;
     W.R = innerWidth;
-    // keep balls above the iPhone home indicator (0 elsewhere)
-    W.floor = innerHeight - (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-bottom')) || 0);
+    // a screen with a home indicator has round corners: the pit goes right to the bottom edge and follows them
+    const homeBar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-bottom')) || 0;
+    const notch = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-top')) || 0;
+    // corner radius in points, told apart by how much room the screen keeps at the top
+    const round = notch >= 62 ? 62 : notch >= 55 ? 55 : notch >= 50 ? 44 : notch >= 47 ? 47 : 40;
+    W.corner = !W.desktop && homeBar ? round : 0;
+    W.floor = innerHeight;
     // on phones the pit is the space under the list, with a lid so balls never go behind it
     W.top = W.desktop ? 0 : Math.min(side.getBoundingClientRect().bottom, W.floor - 60);
     layoutZones();
   }
 
-  /* ================= years: the pit shows one at a time ================= */
+  /* ================= periods: the pit shows one year, month, week or day ================= */
 
   const yearOf = (d) => +d.slice(0, 4);
-  let year = yearOf(dayKey());
+  const SPANS = ['year', 'month', 'week', 'day'];
+  let span = 'week';          // how much of the history is in the pit; every visit starts on the week
+  let at = dayKey();          // any day inside the period shown
+
+  // days with the same key are in the same period
+  const periodKey = (d, s = span) => (s === 'year' ? d.slice(0, 4) : s === 'month' ? d.slice(0, 7) : s === 'week' ? monday(d) : d);
+  const inPit = (d) => periodKey(d) === periodKey(at);
 
   // h.types = [{ from: date, type }], oldest first, once a habit has been switched between keep and quit.
   // Each day is judged by the type it had then, so switching never rewrites earlier results.
@@ -225,19 +236,20 @@
     return [...out].sort();
   }
 
-  // call before changing a day, so the pit is already on its year when the ball drops or pops
-  function showYear(y) {
-    if (y === year) return;
-    save();
-    year = y;
+  // call before changing a day, so the pit is already on its period when the ball drops or pops
+  function show(d, nextSpan = span) {
+    const same = nextSpan === span && periodKey(d) === periodKey(at);
+    if (!same) save();
+    span = nextSpan;
+    at = d;
+    if (same) return drawBar();
     balls = balls.filter((b) => b.o);
     queue.length = 0;
-    cam = camV = 0; camUp = false;
     state.balls = [];
     restoreBalls();
     syncFriendBalls();
     R = targetR();
-    drawYears();
+    drawBar();
     save();
   }
 
@@ -279,43 +291,10 @@
       width /= zones.size || 1;
     }
     const area = Math.max(1, width * (W.floor - W.top));
-    const maxR = clamp((W.R - W.L) / 34, 11, 24);
-    crowd = n / width;
-    return clamp(Math.sqrt((0.5 * area) / (n * Math.PI * 1.04)), MIN_R, maxR);
-  }
-
-  /* ---------- a full pit goes on above the screen: scroll up to see it ---------- */
-
-  const MIN_R = 8;            // balls stop shrinking here and pile up instead
-  let crowd = 0;              // balls per pixel of width in the fullest pit
-  let cam = 0, camV = 0, camUp = false; // how far up we are looking, its speed, and whether to glide to the top
-  const lid = () => W.top - W.extra;
-
-  function measurePit() {
-    const view = W.floor - W.top, pile = (crowd * Math.PI * R * R * 1.02) / 0.8;
-    W.extra = Math.max(0, pile - view * 0.75);
-  }
-  // how far up the view may go: just past where the pile really ends (looked up a few times a second)
-  let reach = 0, reachTo = 0, reachAt = 0;
-  function moveCam(dt) {
-    measurePit();
-    reachAt -= dt;
-    if (!W.extra) reachTo = 0;
-    else if (reachAt <= 0) {
-      reachAt = 0.25;
-      const ys = Float64Array.from(balls, (b) => b.y).sort();
-      reachTo = clamp(W.floor - ys[Math.floor(ys.length * 0.01)] - (W.floor - W.top) * 0.65, 0, W.extra);
-    }
-    reach += (reachTo - reach) * Math.min(1, dt * 6);
-    cam = clamp(cam, 0, reach);
-    if (camUp) {
-      cam += (reach - cam) * (calm() ? 1 : Math.min(1, dt * 5));
-      if (reach - cam < 1) camUp = false;
-    } else if (camV) {
-      cam = clamp(cam + camV * dt, 0, reach);
-      camV *= Math.exp(-dt * 3.5);
-      if (Math.abs(camV) < 8) camV = 0;
-    }
+    // on phones the balls are big enough to feel under a finger.
+    // As the pit fills they all shrink, like zooming out, so every ball stays on screen
+    const maxR = W.desktop ? clamp((W.R - W.L) / 34, 11, 24) : clamp((W.R - W.L) / 16, 18, 27);
+    return clamp(Math.sqrt((0.5 * area) / (n * Math.PI * 1.04)), 2, maxR);
   }
 
   const AIRBORNE = 24;        // steps without touching anything (50 ms)
@@ -323,8 +302,7 @@
 
   function step() {
     stepNo++;
-    // a deep pile pulls down more gently, or its weight would squash the bottom rows
-    const g = GRAV * H * H * Math.max(0.35, (W.floor - W.top) / (W.floor - lid()));
+    const g = GRAV * H * H;
     const vmax = 3200 * H;
 
     for (const b of balls) {
@@ -341,7 +319,7 @@
     if (pointer.on && pointer.x > W.L && pointer.y > W.top) {
       const pr = 70;
       for (const b of balls) {
-        const dx = b.x - pointer.x, dy = b.y + cam - pointer.y;
+        const dx = b.x - pointer.x, dy = b.y - pointer.y;
         const d = Math.hypot(dx, dy), lim = pr + b.r;
         if (d < lim && d > 0.01) {
           const f = ((lim - d) / lim) * 0.9;
@@ -445,7 +423,7 @@
   let heads = new Int32Array(0), nexts = new Int32Array(0);
   function collide() {
     const cs = Math.max(8, biggest * 2), n = balls.length;
-    const cols = Math.max(1, Math.ceil((W.R - W.L) / cs)), y0 = lid(), rowsN = Math.max(1, Math.ceil((W.floor - y0) / cs));
+    const cols = Math.max(1, Math.ceil((W.R - W.L) / cs)), y0 = W.top, rowsN = Math.max(1, Math.ceil((W.floor - y0) / cs));
     if (heads.length < cols * rowsN) heads = new Int32Array(cols * rowsN);
     if (nexts.length < n) nexts = new Int32Array(n * 2);
     heads.fill(-1, 0, cols * rowsN);
@@ -506,9 +484,27 @@
         b.py = b.y + vy * REST;
         b.px = b.x - vx * FRICTION;
       }
-      const top = lid() - 3000; // thrown balls fly up out of sight (on phones behind the list, where draw() clips them)
+      if (W.corner) roundCorner(b);
+      const top = W.top - 3000; // thrown balls fly up out of sight (on phones behind the list, where draw() clips them)
       if (b.y < top) { b.y = top; b.py = b.y; }
     }
+  }
+
+  // keep a ball inside the curve of a bottom corner, and let it roll along it
+  function roundCorner(b) {
+    const cy = W.floor - W.corner;
+    if (b.y <= cy) return;
+    const cx = b.x < W.corner ? W.corner : b.x > innerWidth - W.corner ? innerWidth - W.corner : null;
+    if (cx === null) return;
+    const dx = b.x - cx, dy = b.y - cy, d = Math.hypot(dx, dy), lim = W.corner - b.r;
+    if (d <= lim || d < 0.01) return;
+    const nx = dx / d, ny = dy / d, vx = b.x - b.px, vy = b.y - b.py;
+    const out = Math.max(0, vx * nx + vy * ny); // only the speed into the wall bounces back
+    b.met = stepNo;
+    if (b.fresh) land(b);
+    b.x = cx + nx * lim; b.y = cy + ny * lim;
+    b.px = b.x - (vx - out * (1 + REST) * nx) * FRICTION;
+    b.py = b.y - (vy - out * (1 + REST) * ny) * FRICTION;
   }
 
   function land(b) {
@@ -562,7 +558,7 @@
   }
 
   function enqueue(h, d, delay = 0) {
-    if (yearOf(d) !== year) return; // it will be there when its year is shown
+    if (!inPit(d)) return; // it will be there when its period is shown
     const first = !queue.length && !balls.some((b) => !b.o) && state.habits.reduce((n, x) => n + earned(x).length, ghostDays().length) <= 1;
     queue.push({ h, d, first, s: 0.86 + Math.random() * 0.28, at: performance.now() + delay });
   }
@@ -587,7 +583,7 @@
     let x, y, vx, vy;
     if (q.drop !== undefined) { // refilling the pit: just fall in from above, no fanfare
       const z = zones.get('') || W;
-      const b = makeBall(q.h, q.d, q.s, z.L + r + Math.random() * Math.max(0, z.R - z.L - 2 * r), W.top - r - q.drop * W.extra, (Math.random() - 0.5) * 120, 200);
+      const b = makeBall(q.h, q.d, q.s, z.L + r + Math.random() * Math.max(0, z.R - z.L - 2 * r), W.top - r, (Math.random() - 0.5) * 120, 200);
       b.grow = 1; b.fresh = false;
       balls.push(b);
       return;
@@ -611,7 +607,6 @@
     }
     const z = zones.get('') || W;
     x = clamp(x, z.L + r, z.R - r);
-    if (reach > 0) { y = W.top - reach + r * 2; vx = (Math.random() - 0.5) * 240; vy = 60; x = W.L + Math.random() * (W.R - W.L); x = clamp(x, z.L + r, z.R - r); camUp = true; camV = 0; } // onto the pile, and look
     if (q.first) { x = (z.L + z.R) / 2; y = W.top + r * (W.desktop ? -3 : 2.5); vx = 0; vy = 0; }
     const b = makeBall(q.h, q.d, q.s, x, y, vx, vy);
     if (q.first && !calm()) b.boost = 1.4;
@@ -634,14 +629,13 @@
     if (qi >= 0) queue.splice(qi, 1);
   }
 
-  // fill the pit with the shown year: known balls go back where they were, the rest drop in
+  // fill the pit with the shown period: known balls go back where they were, the rest drop in
   // drop: let them fall in one after another, oldest first, instead of putting them back where they lay
   function restoreBalls(drop = false) {
     const known = new Map(state.balls.map((b) => [`${b.h}|${b.d}`, b]));
-    const todo = state.habits.flatMap((h) => earned(h).map((d) => [h.id, d])).concat(ghostDays()).filter(([, d]) => yearOf(d) === year);
+    const todo = state.habits.flatMap((h) => earned(h).map((d) => [h.id, d])).concat(ghostDays()).filter(([, d]) => inPit(d));
     R = targetR(todo.length);
-    measurePit();
-    const pitW = W.R - W.L, pitH = W.floor - lid();
+    const pitW = W.R - W.L, pitH = W.floor - W.top;
     const was = state.ballR || clamp(Math.sqrt((0.5 * pitW * (W.floor - W.top)) / (Math.max(1, known.size) * Math.PI * 1.04)), 4, R);
     const grew = (R / was) ** 2; // same balls, other size: the pile is this much taller
     if (drop) {
@@ -653,8 +647,8 @@
     for (const [id, d] of todo) {
       const k = known.get(`${id}|${d}`);
       const x = W.L + (k?.fx ?? Math.random()) * pitW;
-      let y = k ? W.floor - (k.fy ?? 0) * grew : lid() + (Math.random() - (W.desktop && !W.extra ? 1 : 0)) * pitH;
-      if (y < lid() && (k || !W.desktop)) y = lid() + Math.random() * pitH; // saved in a taller pit
+      let y = k ? W.floor - (k.fy ?? 0) * grew : W.top + (Math.random() - (W.desktop ? 1 : 0)) * pitH;
+      if (y < W.top && (k || !W.desktop)) y = W.top + Math.random() * pitH; // saved in a taller pit
       const b = makeBall(id, d, k?.s || 0.86 + Math.random() * 0.28, clamp(x, W.L, W.R), y);
       b.id = k?.id || b.id;
       b.grow = k ? 1 : 0; b.fresh = false;
@@ -687,7 +681,7 @@
   function syncFriendBalls() {
     const want = new Map();
     if (view !== 'mine') {
-      for (const f of friends) (f.years ? f.years[year] || [] : f.balls).forEach((n, i) => want.set(`${f.id}#${i}`, { f, n: Math.min(n, 1500), i }));
+      for (const f of friends) (f.years ? f.years[yearOf(at)] || [] : f.balls).forEach((n, i) => want.set(`${f.id}#${i}`, { f, n: Math.min(n, 1500), i }));
     }
     const have = new Map();
     balls = balls.filter((b) => !b.o || want.has(b.h));
@@ -708,6 +702,8 @@
     const before = `${view} ${friends.map((f) => f.id)}`;
     view = nextFriends.length ? nextView : 'mine';
     friends = nextFriends;
+    if (view !== 'mine' && span !== 'year') show(at, 'year'); // friends only share yearly counts
+    else drawBar();
     layoutZones();
     syncFriendBalls();
     for (const b of balls) {
@@ -717,11 +713,10 @@
     for (const [id, r] of rows) { const h = habitById(id); if (h) r.el.style.setProperty('--c', colorOf(h)); }
     if (before === `${view} ${friends.map((f) => f.id)}`) return;
     R = targetR();
-    measurePit();
     for (const b of balls) { // walls moved: drop everything into its new place
       const z = zoneOf(b), r = radius(b);
       b.x = b.px = z.L + r + Math.random() * Math.max(0, z.R - z.L - 2 * r);
-      b.y = b.py = W.floor - r - Math.random() * (W.floor - lid()) * 0.7;
+      b.y = b.py = W.floor - r - Math.random() * (W.floor - W.top) * 0.7;
     }
   }
 
@@ -753,7 +748,6 @@
 
     processQueue(now);
     R += (targetR() - R) * Math.min(1, dt * 2.5);
-    moveCam(dt);
 
     for (const b of balls) {
       if (b.grow < 1) b.grow = Math.min(1, b.grow + dt / 0.38);
@@ -823,8 +817,7 @@
     ctx.save();
     if (!W.desktop) { ctx.beginPath(); ctx.rect(0, W.top, innerWidth, innerHeight - W.top); ctx.clip(); }
     drawZones();
-    ctx.translate(0, cam);
-    const seen = (b, r) => b.y + cam > W.top - r * 3 && b.y + cam < innerHeight + r * 3;
+    const seen = (b, r) => b.y > W.top - r * 3 && b.y < innerHeight + r * 3;
 
     for (const e of effects) {
       if (e.t < 0) continue;
@@ -1143,7 +1136,7 @@
       r.el.classList.add('out');
       setTimeout(() => r.el.remove(), 400);
     }
-    drawYears();
+    drawBar();
     drawIdeas();
   }
 
@@ -1167,71 +1160,109 @@
     }
   }
 
-  /* ---------- year scrollbar ---------- */
+  /* ---------- the period bar: year, month, week, day ---------- */
 
-  const yearsEl = $('#years'), yearRow = $('#yearRow');
-  let yearList = [];
+  const spanEl = $('#span'), spanThumb = $('#spanThumb');
+  const spanBtns = [...spanEl.querySelectorAll('button')];
+  const date = (k) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
 
-  function drawYears() {
-    const now = yearOf(dayKey());
-    let first = now;
+  // what the chosen pill says: which year, month, week or day is in the pit
+  function periodName() {
+    const t = dayKey(), d = date(at), thisYear = at.slice(0, 4) === t.slice(0, 4);
+    const short = (k) => `${k.slice(8)}/${k.slice(5, 7)}${k.slice(0, 4) === t.slice(0, 4) ? '' : `/${k.slice(2, 4)}`}`;
+    if (span === 'year') return at.slice(0, 4);
+    if (span === 'month') return d.toLocaleDateString(undefined, thisYear ? { month: 'long' } : { month: 'short', year: 'numeric' });
+    if (span === 'week') {
+      const m = monday(at);
+      return m === monday(t) ? 'this week' : m === shift(monday(t), -7) ? 'last week' : short(m);
+    }
+    if (at === t) return 'today';
+    if (at === shift(t, -1)) return 'yesterday';
+    return at > shift(t, -7) && at < t ? d.toLocaleDateString(undefined, { weekday: 'long' }) : short(at);
+  }
+
+  // the oldest day with anything to show
+  function firstDay() {
+    let first = dayKey();
+    const see = (d) => { if (d < first) first = d; };
     for (const h of state.habits) {
-      if (everQuit(h)) first = Math.min(first, yearOf(h.created));
-      for (const d in h.done) first = Math.min(first, yearOf(d));
+      if (everQuit(h)) see(h.created);
+      for (const d in h.done) see(d);
     }
-    for (const [, d] of ghostDays()) first = Math.min(first, yearOf(d));
-    first = Math.min(first, year);
-    if (yearList[0] !== first || yearList.at(-1) !== now) {
-      yearList = Array.from({ length: now - first + 1 }, (_, i) => first + i);
-      yearRow.textContent = '';
-      for (const y of yearList) yearRow.appendChild(document.createElement('span')).textContent = y;
-      yearsEl.style.setProperty('--n', yearList.length);
-    }
-    yearsEl.hidden = !state.habits.length && !ghostDays().length;
-    const i = yearList.indexOf(year);
-    yearsEl.style.setProperty('--at', i);
-    yearsEl.setAttribute('aria-valuemin', first);
-    yearsEl.setAttribute('aria-valuemax', now);
-    yearsEl.setAttribute('aria-valuenow', year);
-    [...yearRow.children].forEach((e, j) => e.classList.toggle('on', j === i));
+    for (const [, d] of ghostDays()) see(d);
+    return first;
   }
 
-  // the thumb follows the finger, clicks into each year it passes, and springs into place on release
-  function pickYear(i) {
-    const y = yearList[clamp(i, 0, yearList.length - 1)];
-    if (y === year) return;
-    showYear(y);
+  function drawBar() {
+    spanEl.hidden = !state.habits.length && !ghostDays().length;
+    for (const b of spanBtns) {
+      const on = b.dataset.s === span, text = on ? periodName() : b.dataset.s;
+      if (b.textContent !== text) b.textContent = text;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on);
+      b.hidden = !on && view !== 'mine';
+    }
+    if (spanEl.hidden) return;
+    const on = spanBtns[SPANS.indexOf(span)];
+    spanThumb.style.width = `${on.offsetWidth}px`;
+    spanThumb.style.translate = `${on.offsetLeft}px 0`;
+  }
+
+  // one period back (-1) or forward (1), as far as there is something to see
+  function stepSpan(n) {
+    const d = date(at);
+    const to = span === 'year' ? `${d.getFullYear() + n}-01-01`
+      : span === 'month' ? dayKey(new Date(d.getFullYear(), d.getMonth() + n, 1))
+      : shift(periodKey(at), span === 'week' ? 7 * n : n);
+    const key = periodKey(to), now = periodKey(dayKey());
+    const nudge = !calm() && spanEl.animate.bind(spanThumb);
+    if (key > now || key < periodKey(firstDay())) {
+      if (nudge) nudge([{ transform: 'none' }, { transform: `translateX(${-n * 5}px)` }, { transform: 'none' }], 260);
+      return;
+    }
+    show(key === now ? dayKey() : to);
     sfx.click();
+    if (!calm()) spanBtns[SPANS.indexOf(span)].animate([{ translate: `${n * 10}px 0`, opacity: 0 }, { translate: '0 0', opacity: 1 }], 260);
   }
-  let yearDrag = null;
-  yearsEl.addEventListener('pointerdown', (e) => {
-    if (yearList.length < 2) return;
-    yearsEl.setPointerCapture(e.pointerId);
-    yearDrag = e.pointerId;
-    yearsEl.classList.add('held');
-    slideYear(e);
+
+  // tapping a pill shows the period around the day in the list; tapping the chosen one brings you back to it
+  let barDrag = null, barSwiped = false;
+  spanEl.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b || barSwiped) return;
+    show(shownDay(), b.dataset.s);
+    sfx.click();
   });
-  function slideYear(e) {
-    const rc = yearRow.getBoundingClientRect(), n = yearList.length;
-    const at = clamp(((e.clientX - rc.left) / rc.width) * n - 0.5, 0, n - 1);
-    pickYear(Math.round(at));
-    yearsEl.style.setProperty('--at', at);
-  }
-  yearsEl.addEventListener('pointermove', (e) => { if (e.pointerId === yearDrag) slideYear(e); });
-  for (const ev of ['pointerup', 'pointercancel']) {
-    yearsEl.addEventListener(ev, (e) => {
-      if (e.pointerId !== yearDrag) return;
-      yearDrag = null;
-      yearsEl.classList.remove('held');
-      drawYears();
-    });
-  }
-  yearsEl.addEventListener('keydown', (e) => {
-    const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
-    if (!step) return;
+  spanEl.addEventListener('pointerdown', (e) => { barDrag = e.clientX; barSwiped = false; });
+  addEventListener('pointerup', (e) => {
+    if (barDrag === null) return;
+    const dx = e.clientX - barDrag;
+    barDrag = null;
+    if (Math.abs(dx) < 30) return;
+    barSwiped = true;
+    stepSpan(dx > 0 ? -1 : 1);
+  });
+  spanEl.addEventListener('keydown', (e) => {
+    const n = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (!n) return;
     e.stopPropagation(); // the arrows change the day everywhere else
-    pickYear(yearList.indexOf(year) + step);
+    e.preventDefault();
+    stepSpan(n);
   });
+  // two fingers sideways on a trackpad: one step per swipe
+  let wheelSum = 0, wheelDone = false, wheelRest = 0;
+  for (const el of [$('#pit'), spanEl]) {
+    el.addEventListener('wheel', (e) => {
+      if (e.ctrlKey || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+      e.preventDefault();
+      clearTimeout(wheelRest);
+      wheelRest = setTimeout(() => { wheelSum = 0; wheelDone = false; }, 180);
+      wheelSum += e.deltaX;
+      if (wheelDone || Math.abs(wheelSum) < 60) return;
+      wheelDone = true;
+      stepSpan(wheelSum > 0 ? 1 : -1);
+    }, { passive: false });
+  }
 
   function levelUp(r) {
     r.el.classList.remove('lvlup');
@@ -1256,7 +1287,7 @@
 
   function toggleToday(h) {
     const t = dayKey();
-    showYear(yearOf(t));
+    show(t);
     if (h.type === 'keep') {
       if (h.done[t]) { delete h.done[t]; removeBall(h.id, t); }
       else { h.done[t] = true; enqueue(h.id, t, 120); sfx.pop(); }
@@ -1563,7 +1594,7 @@
     const t = dayKey();
     if (d > t) return;
     if (d === t) return toggleToday(h);
-    showYear(yearOf(d));
+    show(d);
     if (typeOn(h, d) === 'keep') {
       if (h.done[d]) { delete h.done[d]; removeBall(h.id, d); }
       else { h.done[d] = true; sfx.pop(); if (!hasBall(h.id, d)) enqueue(h.id, d, 0); }
@@ -1751,7 +1782,7 @@
     const t = dayKey();
     const d = n === 0 ? t : shift(shownDay(), n);
     viewDay = d < t ? d : null;
-    showYear(yearOf(d));
+    show(d);
     showDate();
     syncRows();
   }
@@ -1765,10 +1796,10 @@
   });
   function checkDay() {
     if (dayKey() === today) return;
-    if (yearOf(dayKey()) !== yearOf(today) && year === yearOf(today)) showYear(yearOf(dayKey())); // happy new year
+    if (periodKey(at) === periodKey(today)) show(dayKey()); // a new day, week, month or year
     today = dayKey();
     if (viewDay && viewDay >= today) viewDay = null;
-    showDate(); settle(); syncRows();
+    showDate(); settle(); syncRows(); drawBar();
   }
 
   /* ---------- events ---------- */
@@ -1779,40 +1810,27 @@
   addEventListener('resize', layout);
   new ResizeObserver(layout).observe(side); // the list or the add form grew or shrank
   // a mouse pushes balls just by hovering; a finger only while it is down, and only if it started in the pit
-  // in a pit taller than the screen, dragging up or down scrolls it instead
   let finger = null, drag = null;
   const point = (e) => { pointer.x = e.clientX; pointer.y = e.clientY; pointer.on = true; };
   addEventListener('pointermove', (e) => {
     if (e.pointerType === 'mouse') return point(e);
-    if (e.pointerId !== finger) return;
-    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-    if (!drag.how && Math.hypot(dx, dy) > 8) {
-      drag.how = W.extra && Math.abs(dy) > Math.abs(dx) ? 'scroll' : 'push';
-      drag.at = e.clientY; drag.t = e.timeStamp;
-    }
-    if (drag.how !== 'scroll') return point(e);
-    pointer.on = false;
-    const step = e.clientY - drag.at, dt = Math.max(1, e.timeStamp - drag.t) / 1000;
-    if (step) { cam = clamp(cam + step, 0, reach); camV = camV * 0.4 + (step / dt) * 0.6; }
-    drag.at = e.clientY; drag.t = e.timeStamp;
+    if (e.pointerId === finger) point(e);
   });
-  canvas.addEventListener('wheel', (e) => {
-    if (!W.extra || e.ctrlKey) return;
-    camUp = false; camV = 0;
-    cam = clamp(cam - e.deltaY * (e.deltaMode ? 16 : 1), 0, reach);
-  }, { passive: true });
   canvas.addEventListener('pointerdown', (e) => {
-    if (e.pointerType === 'mouse' || finger !== null) return;
+    if (e.button || finger !== null) return;
     finger = e.pointerId;
-    drag = { x: e.clientX, y: e.clientY, how: '' };
-    camUp = false; camV = 0;
+    drag = { x: e.clientX, y: e.clientY, t0: e.timeStamp };
     point(e);
   });
   for (const ev of ['pointerup', 'pointercancel']) {
     addEventListener(ev, (e) => { 
       if (e.pointerId !== finger) return;
-      finger = null; pointer.on = false;
-      if (drag.how === 'scroll' && e.timeStamp - drag.t > 80) camV = 0; // held still before letting go
+      finger = null; pointer.on = e.pointerType === 'mouse';
+      // a quick sideways flick goes back or forward a period; a slower drag only pushes the balls around
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (e.type === 'pointerup' && e.timeStamp - drag.t0 < 350 && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.6) {
+        stepSpan(dx > 0 ? -1 : 1);
+      }
     });
   }
   document.addEventListener('pointerleave', () => { pointer.on = false; });
@@ -1877,6 +1895,87 @@
     draw();
     if (pref.on) apply(false); // permission may have been taken away in Settings since
   }
+
+  /* ---------- phones: swipe the list to change day ---------- */
+
+  const phone = matchMedia('(max-width: 719px)');
+  const slid = [list, $('#ideas')];
+  const slide = (frames, ms) => { if (!calm()) for (const el of slid) el.animate(frames, { duration: ms, easing: 'cubic-bezier(.2, .8, .3, 1)' }); };
+  const drift = (px) => { for (const el of slid) el.style.translate = px ? `${px}px 0` : ''; };
+  let swipe = null, swallow = false;
+  side.addEventListener('pointerdown', (e) => {
+    swallow = false;
+    if (!phone.matches || e.pointerType === 'mouse' || !e.isPrimary || e.target.closest('#span, #form, input, select')) return;
+    swipe = { id: e.pointerId, x: e.clientX, y: e.clientY, on: false, dx: 0 };
+  });
+  addEventListener('pointermove', (e) => {
+    if (swipe?.id !== e.pointerId) return;
+    const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
+    if (!swipe.on && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.3) swipe.on = true;
+    if (!swipe.on) return;
+    swipe.dx = dx;
+    // there is nothing after today, so that way only gives a little
+    drift(dx * (dx < 0 && !viewDay ? 0.12 : 0.45));
+  });
+  for (const ev of ['pointerup', 'pointercancel']) {
+    addEventListener(ev, (e) => {
+      if (swipe?.id !== e.pointerId) return;
+      const { on, dx } = swipe;
+      swipe = null;
+      if (!on) return;
+      swallow = true; // the swipe started on a habit: don't tick it too
+      const from = parseFloat(list.style.translate) || 0;
+      drift(0);
+      const n = dx > 0 ? -1 : 1;
+      if (e.type !== 'pointerup' || Math.abs(dx) < 50 || (n > 0 && !viewDay)) return slide([{ translate: `${from}px 0` }, { translate: '0 0' }], 280);
+      goDay(n);
+      sfx.click();
+      slide([{ translate: `${n * 56}px 0`, opacity: 0 }, { translate: '0 0', opacity: 1 }], 340);
+    });
+  }
+  side.addEventListener('click', (e) => { if (swallow) { swallow = false; e.stopPropagation(); e.preventDefault(); } }, true);
+
+  /* ---------- phones: settings window and first-run tutorial ---------- */
+
+  const openOverlay = (el) => { el.hidden = false; requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('open'))); };
+  const closeOverlay = (el) => { el.classList.remove('open'); el.hidden = true; };
+
+  // the buttons under the list on a computer move into the settings window on a phone
+  const tools = $('#tools'), settings = $('#settings');
+  const placeTools = () => {
+    if (phone.matches) settings.querySelector('.card').appendChild(tools);
+    else { closeOverlay(settings); side.insertBefore(tools, spanEl); }
+    layout();
+  };
+  phone.addEventListener('change', placeTools);
+  $('#gear').addEventListener('click', () => openOverlay(settings));
+  $('#settingsClose').addEventListener('click', () => closeOverlay(settings));
+  settings.addEventListener('pointerdown', (e) => { if (e.target === settings) closeOverlay(settings); });
+  // friends, reminder and account open windows of their own; sound just flips in place
+  tools.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && b !== soundBtn) closeOverlay(settings); });
+  addEventListener('keydown', (e) => { if (e.key === 'Escape') closeOverlay(settings); });
+
+  const tour = $('#tour'), track = tour.querySelector('.tourtrack'), dots = [...tour.querySelectorAll('.dots i')], next = $('#tourNext');
+  let page = 0, turn = null;
+  function showPage(i) {
+    page = clamp(i, 0, dots.length - 1);
+    track.style.transform = `translateX(${-100 * page}%)`;
+    dots.forEach((d, j) => d.classList.toggle('on', j === page));
+    next.textContent = page === dots.length - 1 ? 'start' : 'next';
+  }
+  const openTour = () => { showPage(0); openOverlay(tour); };
+  next.addEventListener('click', () => {
+    sfx.click();
+    if (page < dots.length - 1) return showPage(page + 1);
+    closeOverlay(tour);
+    try { localStorage.setItem('ballpit.tour', '1'); } catch (e) { /* ignore */ }
+  });
+  tour.querySelector('.tourview').addEventListener('pointerdown', (e) => { turn = e.clientX; });
+  tour.addEventListener('pointerup', (e) => {
+    if (turn !== null && Math.abs(e.clientX - turn) > 40) showPage(page + (e.clientX < turn ? 1 : -1));
+    turn = null;
+  });
+  $('#helpBtn').addEventListener('click', openTour);
 
   /* ---------- console helpers: ballpit.export() / .import() / .backfill() ---------- */
 
@@ -1951,7 +2050,7 @@
   /* ---------- boot ---------- */
 
   $('#version').textContent = `v${VERSION}`;
-  layout();
+  placeTools();
   readRingColor();
   showDate();
   recolorOld();
@@ -1962,4 +2061,5 @@
   R = targetR();
   settle();
   requestAnimationFrame((t) => { last = t; frame(t); });
+  if (phone.matches && !localStorage.getItem('ballpit.tour')) openTour();
 })();

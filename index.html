@@ -21,7 +21,9 @@
       <button id="prevDay" class="arrow" type="button" aria-label="Previous day">&#8249;</button>
       <button id="date" type="button" title="Back to today"></button>
       <button id="nextDay" class="arrow" type="button" aria-label="Next day">&#8250;</button>
+      <button id="gear" type="button" aria-label="Settings"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
     </div>
+    <button id="away" type="button" hidden>signed out: sign in to see your balls</button>
     <div id="list"></div>
     <div id="ideas" hidden></div>
 
@@ -42,12 +44,16 @@
       <button id="soundBtn" type="button"></button>
       <button id="remindBtn" type="button" hidden></button>
       <button id="account" type="button" hidden></button>
+      <button id="helpBtn" type="button">how it works</button>
       <span id="version"></span>
     </div>
 
-    <div id="years" role="slider" tabindex="0" aria-label="Year" hidden>
-      <i id="yearThumb"></i>
-      <div id="yearRow"></div>
+    <div id="span" role="group" aria-label="What the pit shows" hidden>
+      <i id="spanThumb"></i>
+      <button type="button" data-s="year">year</button>
+      <button type="button" data-s="month">month</button>
+      <button type="button" data-s="week">week</button>
+      <button type="button" data-s="day">day</button>
     </div>
   </aside>
 
@@ -95,6 +101,48 @@
           <span id="advUnit">days in a row</span>
         </label>
       </section>
+    </div>
+  </div>
+
+  <div id="settings" class="overlay" hidden>
+    <div class="card" role="dialog" aria-label="Settings">
+      <div class="frhead">
+        <span class="lbl">Settings</span>
+        <button id="settingsClose" class="x" type="button" aria-label="Close">✕</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="tour" class="overlay" hidden>
+    <div class="card" role="dialog" aria-label="How Ballpit works">
+      <div class="tourview">
+        <div class="tourtrack">
+          <section>
+            <div class="art a-tap" aria-hidden="true"><b>Read</b><i class="ball"></i><i class="finger"></i></div>
+            <h2>Tap a habit</h2>
+            <p>Each one you finish drops a ball into your pit.</p>
+          </section>
+          <section>
+            <div class="art a-day" aria-hidden="true"><div class="rows"><s></s><s></s><s></s></div><i class="finger"></i></div>
+            <h2>Swipe the list</h2>
+            <p>Left and right to move between days. Tap the date to return to today.</p>
+          </section>
+          <section>
+            <div class="art a-pit" aria-hidden="true"><i class="ball"></i><i class="ball"></i><i class="ball"></i><i class="ball"></i><i class="ball"></i><i class="ball"></i><i class="ball"></i><i class="finger"></i></div>
+            <h2>Play with the pit</h2>
+            <p>Pick year, month, week or day, then flick left or right to go back and forth.</p>
+          </section>
+          <section>
+            <div class="art a-set" aria-hidden="true"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></div>
+            <h2>Everything else</h2>
+            <p>The icon at the top right holds your account, friends, sound and reminder.</p>
+          </section>
+        </div>
+      </div>
+      <div class="tourfoot">
+        <div class="dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+        <button id="tourNext" type="button">next</button>
+      </div>
     </div>
   </div>
 

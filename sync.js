@@ -71,6 +71,8 @@ async function start() {
 
   function render(label) {
     btn.hidden = false;
+    // on phones the account button lives in settings, so being signed out is also said on the main screen
+    document.getElementById('away').hidden = !!user || !localStorage.getItem(AWAY);
     if (label) { btn.textContent = label; return; }
     if (user) {
       const first = (user.displayName || user.email || 'you').split(' ')[0];
@@ -176,6 +178,7 @@ async function start() {
     });
   }
 
+  document.getElementById('away').addEventListener('click', () => btn.click());
   api.onChange(syncSoon);
   addEventListener('pagehide', () => { if (timer && ready) sync(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && ready) syncSoon(); });
