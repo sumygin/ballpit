@@ -377,12 +377,16 @@
       if (app) return { app, state: 'running', currentTime: performance.now() / 1000 };
       if (!AC) return null;
       dropIfSlept();
+      // a context made before the first tap or key press (the balls refilling after a reload hit each
+      // other) can stay silent for good, so don't make one until the page has been touched
+      if (!ac && navigator.userActivation?.hasBeenActive === false) return null;
       if (!ac) ac = new AC();
       if (ac.state !== 'running') ac.resume().catch(() => {}); // Safari says 'interrupted', not 'suspended'
       return ac;
     };
     // browsers only allow audio after a tap or key press
-    for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, ready, { passive: true });
+    // a finger only counts once it lifts (pointerup), a mouse as soon as it presses
+    for (const ev of ['pointerdown', 'pointerup', 'keydown']) addEventListener(ev, ready, { passive: true });
 
     function blip(a, type, f0, f1, dur, vol) {
       if (a.app) return void a.app.play({ type, f0, f1, dur, vol }).catch(() => {});
