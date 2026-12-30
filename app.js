@@ -291,9 +291,9 @@
       width /= zones.size || 1;
     }
     const area = Math.max(1, width * (W.floor - W.top));
-    // on phones the balls are big enough to feel under a finger.
+    // Few balls are zoomed in on, big enough to feel under a finger or a mouse.
     // As the pit fills they all shrink, like zooming out, so every ball stays on screen
-    const maxR = W.desktop ? clamp((W.R - W.L) / 34, 11, 24) : clamp((W.R - W.L) / 16, 18, 27);
+    const maxR = clamp(Math.min(W.R - W.L, W.floor - W.top) / 16, 18, W.desktop ? 56 : 27);
     return clamp(Math.sqrt((0.5 * area) / (n * Math.PI * 1.04)), 2, maxR);
   }
 
