@@ -22,11 +22,11 @@ const api = window.ballpit;
 const btn = document.getElementById('account');
 
 if (native && !window.ballpitGoogle) {
-  console.info('Ballpit: cloud sync is off. See IOS.md to add GoogleService-Info.plist.');
+  console.info('ballpit: cloud sync is off. See IOS.md to add GoogleService-Info.plist.');
 } else if (!config.apiKey || !api) {
-  console.info('Ballpit: cloud sync is off. Fill in firebase-config.js to enable Google sign-in.');
+  console.info('ballpit: cloud sync is off. Fill in firebase-config.js to enable Google sign-in.');
 } else {
-  start().catch((e) => console.error('Ballpit sync failed to start', e));
+  start().catch((e) => console.error('ballpit sync failed to start', e));
 }
 
 async function start() {
@@ -100,7 +100,7 @@ async function start() {
       });
       localStorage.setItem(BACKUP_DAY, today());
     } catch (e) {
-      console.warn('Ballpit: cloud backup skipped (update the Firestore rules to allow users/{uid}/backups).', e.code || e);
+      console.warn('ballpit: cloud backup skipped (update the Firestore rules to allow users/{uid}/backups).', e.code || e);
     }
   }
 
@@ -162,7 +162,7 @@ async function start() {
   function syncSoon() {
     if (!user || !ready) return;
     clearTimeout(timer);
-    timer = setTimeout(() => sync().catch((e) => console.error('Ballpit sync failed', e)), 1200);
+    timer = setTimeout(() => sync().catch((e) => console.error('ballpit sync failed', e)), 1200);
   }
 
   function listen() {
@@ -210,7 +210,7 @@ async function start() {
   async function leave() {
     let saved = false;
     if (ready) {
-      try { await sync(); saved = !stopped; } catch (e) { console.warn('Ballpit: not synced before sign-out', e); }
+      try { await sync(); saved = !stopped; } catch (e) { console.warn('ballpit: not synced before sign-out', e); }
     }
     const synced = localStorage.getItem(SYNCED);
     if (saved) localStorage.removeItem(SYNCED); // so the sign-out below has nothing to set aside
@@ -256,7 +256,7 @@ async function start() {
       for (const k of [DELETING, SYNCED, BACKUP_DAY]) localStorage.removeItem(k);
       if (native) await google.signOut().catch(() => {});
     } catch (e) {
-      console.error('Ballpit: delete account', e);
+      console.error('ballpit: delete account', e);
       const why = cancelled(e) ? 'You did not confirm with Google.' : `Something went wrong (${e.code || e.message}).`;
       if (started) {
         step(`${why} Your account is only partly deleted. Try again to finish.`, 'later', closeBox, 'try again', deleteAccount);
@@ -301,7 +301,7 @@ async function start() {
       listen();
       social = startFriends({ db, fs: fsMod, user, api });
     } catch (e) {
-      console.error('Ballpit sync failed', e);
+      console.error('ballpit sync failed', e);
       const offline = !navigator.onLine || e.code === 'unavailable';  // retried when back online
       if (!offline) alert(`Could not sync with your account (${e.code || e.message}). Check the Firestore setup and rules.`);
     } finally {

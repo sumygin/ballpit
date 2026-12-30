@@ -93,7 +93,7 @@ export function startFriends({ db, fs, user, api }) {
     const json = JSON.stringify(next);
     if (json === published) return;
     published = json;
-    setDoc(doc(db, 'shared', me), next).catch((e) => { published = ''; console.warn('Ballpit: could not share balls', e.code || e); });
+    setDoc(doc(db, 'shared', me), next).catch((e) => { published = ''; console.warn('ballpit: could not share balls', e.code || e); });
   }
 
   const open = () => {
@@ -127,7 +127,7 @@ export function startFriends({ db, fs, user, api }) {
     list = (snap.exists() && snap.data().list) || [];
     refresh();
     publish();
-  }, (e) => console.warn('Ballpit: friends are off (publish the rules in SETUP.md)', e.code || e));
+  }, (e) => console.warn('ballpit: friends are off (publish the rules in SETUP.md)', e.code || e));
 
   return {
     publish,

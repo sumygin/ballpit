@@ -1,6 +1,6 @@
 # Google sign-in & cloud sync setup
 
-Ballpit uses Firebase (Google sign-in + a Firestore database) so your habits sync across devices.
+ballpit uses Firebase (Google sign-in + a Firestore database) so your habits sync across devices.
 Until `firebase-config.js` is filled in, the site works as before and saves only in the browser.
 
 ## 1. Create a Firebase project

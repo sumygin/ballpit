@@ -1,4 +1,4 @@
-# Ballpit on iPhone
+# ballpit on iPhone
 
 The app is the same web code wrapped with Capacitor. The Xcode project is in `ios/`.
 
@@ -51,6 +51,6 @@ An Apple login is a separate account from a Google one unless both use the same 
 
 ## Good to know
 
-- **Daily reminder:** tap **reminder off** at the bottom of the list. If you refuse the permission, turn it back on in Settings → Notifications → Ballpit.
+- **Daily reminder:** tap the settings icon at the top right, then **reminder off**. If you refuse the permission, turn it back on in Settings → Notifications → ballpit.
 - **Free Apple ID:** the app stops opening after 7 days. Press **Run** again; your data stays.
 - **Deleting the app deletes its data** unless you're signed in.

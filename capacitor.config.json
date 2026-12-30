@@ -1,6 +1,6 @@
 {
   "appId": "com.makxyak.ballpit",
-  "appName": "Ballpit",
+  "appName": "ballpit",
   "webDir": "www",
   "ios": {
     "contentInset": "never",

@@ -1860,7 +1860,7 @@
   const notes = window.Capacitor?.isNativePlatform?.() && window.Capacitor.Plugins?.LocalNotifications;
   if (notes) {
     const btn = $('#remindBtn'), box = $('#remind'), onEl = $('#remindOn'), timeEl = $('#remindTime'), msg = $('#remindMsg');
-    const REFUSED = 'Notifications are turned off for Ballpit. Allow them in iPhone Settings → Notifications → Ballpit, then try again.';
+    const REFUSED = 'Notifications are turned off for ballpit. Allow them in iPhone Settings → Notifications → ballpit, then try again.';
     let pref = { on: false, time: '20:00' };
     try { pref = { ...pref, ...JSON.parse(localStorage.getItem('ballpit.reminder')) }; } catch (e) { /* ignore */ }
 
@@ -1879,7 +1879,7 @@
           const { display } = ask ? await notes.requestPermissions() : await notes.checkPermissions();
           if (display === 'granted') {
             const [hour, minute] = pref.time.split(':').map(Number);
-            await notes.schedule({ notifications: [{ id: 1, title: 'Ballpit', body: 'Anything to drop in today?', schedule: { on: { hour, minute } } }] });
+            await notes.schedule({ notifications: [{ id: 1, title: 'ballpit', body: 'Anything to drop in today?', schedule: { on: { hour, minute } } }] });
           } else { pref.on = false; text = REFUSED; }
         }
       } catch (e) { pref.on = false; text = `The reminder could not be set: ${e.message}`; }
