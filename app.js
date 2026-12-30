@@ -1058,7 +1058,7 @@
 
     const meta = document.createElement('div');
     meta.className = 'meta';
-    meta.innerHTML = '<i class="dot"></i><span class="type"></span><span class="txt"></span>';
+    meta.innerHTML = '<span class="type"></span><span class="txt"></span>';
 
     const acts = document.createElement('div');
     acts.className = 'acts';

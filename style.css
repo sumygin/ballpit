@@ -225,11 +225,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--muted-hover
   gap: 8px;
   align-items: center;
 }
-.meta .dot {
-  width: 6px; height: 6px; border-radius: 50%;
-  background: var(--c);
-  flex: none;
-}
 .meta .type { text-transform: uppercase; letter-spacing: .08em; font-size: 10px; }
 .habit.leveled .meta { margin-top: 6px; }
 .meta .streak {
