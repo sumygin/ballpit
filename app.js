@@ -231,8 +231,8 @@
     if (everQuit(h) && h.settled) {
       for (let d = h.created, g = 0; d <= h.settled && d < t && g < 20000; d = shift(d, 1), g++) if (typeOn(h, d) === 'quit' && !h.slips[d]) out.add(d);
     }
-    // ticked today, then switched to quit: the ball stays
-    if (h.done[t] && typeOn(h, t) === 'quit' && !h.slips[t]) out.add(t);
+    // a quit day gets its ball as the day starts, and loses it on a slip
+    if (typeOn(h, t) === 'quit' && t >= h.created && !h.slips[t]) out.add(t);
     return [...out].sort();
   }
 
@@ -659,7 +659,16 @@
   const hasBall = (h, d) =>
     balls.some((b) => b.h === h && b.d === d && !b.dying) || queue.some((q) => q.h === h && q.d === d);
 
-  // quit habits: every fully completed day without a tap earns a ball
+  // what stays behind when a habit is deleted: a quit day that isn't over hasn't been earned yet
+  const kept = (h, t = dayKey()) => earned(h, t).filter((d) => d !== t || typeOn(h, d) !== 'quit' || !!h.done[d]);
+
+  // make the pit agree with whether a day has a ball
+  function matchBall(h, d) {
+    if (!earned(h).includes(d)) removeBall(h.id, d);
+    else if (!hasBall(h.id, d)) enqueue(h.id, d, 120);
+  }
+
+  // quit habits: a ball for today already, and for every day without a tap since the last visit
   function settle() {
     const t = dayKey();
     // days earned since last time are the newest: they come after any still falling in
@@ -673,6 +682,7 @@
         h.settled = d;
         d = shift(d, 1);
       }
+      if (!h.slips[t] && t >= h.created && !hasBall(h.id, t)) { enqueue(h.id, t, delay); delay += 160; }
     }
     save(); // handing out balls is automatic, not an edit, so it never makes old data look new
   }
@@ -940,6 +950,7 @@
     if (list.length > 1) h.types = list; else delete h.types;
     h.settled = everQuit(h) ? shift(t, -1) : null;
     mark(h, 'meta', 'type');
+    matchBall(h, t);
     syncRows();
     refreshCal();
     buildLevels();
@@ -1163,7 +1174,8 @@
   /* ---------- the period bar: year, month, week, day ---------- */
 
   const spanEl = $('#span'), spanThumb = $('#spanThumb');
-  const spanBtns = [...spanEl.querySelectorAll('button')];
+  const spanBtns = [...spanEl.querySelectorAll('button[data-s]')];
+  const arrows = [...spanEl.querySelectorAll('.arrow')]; // computers only, see style.css
   const date = (k) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
 
   // what the chosen pill says: which year, month, week or day is in the pit
@@ -1202,25 +1214,31 @@
       b.setAttribute('aria-pressed', on);
       b.hidden = !on && view !== 'mine';
     }
+    for (const a of arrows) a.disabled = !stepTo(+a.dataset.n);
     if (spanEl.hidden) return;
     const on = spanBtns[SPANS.indexOf(span)];
     spanThumb.style.width = `${on.offsetWidth}px`;
     spanThumb.style.translate = `${on.offsetLeft}px 0`;
   }
 
-  // one period back (-1) or forward (1), as far as there is something to see
-  function stepSpan(n) {
+  // the day to show for one period back (-1) or forward (1); null when there is nothing that way
+  function stepTo(n) {
     const d = date(at);
     const to = span === 'year' ? `${d.getFullYear() + n}-01-01`
       : span === 'month' ? dayKey(new Date(d.getFullYear(), d.getMonth() + n, 1))
       : shift(periodKey(at), span === 'week' ? 7 * n : n);
     const key = periodKey(to), now = periodKey(dayKey());
-    const nudge = !calm() && spanEl.animate.bind(spanThumb);
-    if (key > now || key < periodKey(firstDay())) {
-      if (nudge) nudge([{ transform: 'none' }, { transform: `translateX(${-n * 5}px)` }, { transform: 'none' }], 260);
+    if (key > now || key < periodKey(firstDay())) return null;
+    return key === now ? dayKey() : to;
+  }
+
+  function stepSpan(n) {
+    const to = stepTo(n);
+    if (!to) {
+      if (!calm()) spanThumb.animate([{ transform: 'none' }, { transform: `translateX(${-n * 5}px)` }, { transform: 'none' }], 260);
       return;
     }
-    show(key === now ? dayKey() : to);
+    show(to);
     sfx.click();
     if (!calm()) spanBtns[SPANS.indexOf(span)].animate([{ translate: `${n * 10}px 0`, opacity: 0 }, { translate: '0 0', opacity: 1 }], 260);
   }
@@ -1230,6 +1248,7 @@
   spanEl.addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b || barSwiped) return;
+    if (b.dataset.n) return stepSpan(+b.dataset.n);
     show(shownDay(), b.dataset.s);
     sfx.click();
   });
@@ -1296,9 +1315,10 @@
       if (h.slips[t]) delete h.slips[t];
       else {
         h.slips[t] = true;
-        if (h.done[t]) { delete h.done[t]; mark(h, 'done', t); removeBall(h.id, t); }
+        if (h.done[t]) { delete h.done[t]; mark(h, 'done', t); }
       }
       mark(h, 'slips', t);
+      matchBall(h, t);
     }
     syncRows();
     refreshCal();
@@ -1314,6 +1334,7 @@
     h.recolor = h.color;
     if (type === 'keep' && per < 7) { h.sched = [{ from: ALWAYS, per }]; mark(h, 'meta', 'sched'); }
     state.habits.push(h);
+    matchBall(h, t);
     syncRows();
     rows.get(h.id).el.scrollIntoView({ block: 'nearest' }); // it may be below the end of a long list
     wave();
@@ -1322,7 +1343,8 @@
 
   function deleteHabit(id) {
     const gone = habitById(id);
-    if (gone && earned(gone).length) state.ghosts[id] = earned(gone);
+    if (gone && kept(gone).length) state.ghosts[id] = kept(gone);
+    if (gone && !kept(gone).includes(dayKey())) removeBall(id, dayKey());
     state.habits = state.habits.filter((h) => h.id !== id);
     state.deleted[id] = Date.now();
     for (const b of balls) if (b.h === id) b.c = GHOST;
@@ -1701,7 +1723,7 @@
     for (const id of order) {
       const a = L.get(id), b = Rm.get(id);
       const h = a && b ? mergeHabit(a, b) : JSON.parse(JSON.stringify(a || b));
-      if (deleted[id] && deleted[id] >= lastEdit(h)) { addGhosts(id, earned(h)); continue; } // deleted after its last edit
+      if (deleted[id] && deleted[id] >= lastEdit(h)) { addGhosts(id, kept(h)); continue; } // deleted after its last edit
       delete ghosts[id];
       habits.push(h);
     }

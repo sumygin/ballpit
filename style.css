@@ -385,6 +385,27 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--muted-hover
   transition: color .2s ease;
 }
 #span button[hidden] { display: none; }
+/* back and forward, like the arrows around the date. Only where there is a mouse */
+#span .arrow { display: none; }
+@media (min-width: 720px) and (hover: hover) and (pointer: fine) {
+  #span .arrow {
+    display: block;
+    position: absolute;
+    top: 4px;
+    width: 26px; height: 26px;
+    padding: 0 0 2px;
+    border-radius: 50%;
+    font-size: 20px;
+    font-weight: 400;
+    line-height: 1;
+    color: var(--soft);
+    transition: color .2s var(--ease), background .2s var(--ease), opacity .2s var(--ease);
+  }
+  #span .prev { right: calc(100% + 4px); }
+  #span .next { left: calc(100% + 4px); }
+  #span .arrow:hover:not(:disabled) { color: var(--ink); background: var(--chip); }
+  #span .arrow:disabled { opacity: .25; cursor: default; }
+}
 #span button:hover, #span button.on { color: var(--ink); }
 #spanThumb {
   position: absolute;
