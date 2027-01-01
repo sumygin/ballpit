@@ -187,7 +187,7 @@ async function start() {
 
   const $ = (q) => document.querySelector(q);
   const box = $('#acct'), say = $('#acctMsg'), yes = $('#acctYes'), no = $('#acctNo');
-  const closeBox = () => { if (yes.disabled) return; box.classList.remove('open'); box.hidden = true; };
+  const closeBox = () => { if (yes.disabled) return; box.classList.remove('open', 'invite'); box.hidden = true; };
 
   // one window, a few steps: each sets the text and what the two buttons do
   function step(text, noText, onNo, yesText, onYes) {
@@ -205,6 +205,19 @@ async function start() {
     }
     box.hidden = false;
     requestAnimationFrame(() => requestAnimationFrame(() => box.classList.add('open')));
+  }
+  // after the first-visit tutorial, once: ask a signed-out newcomer to sign in
+  let invited = false;
+  function invite() {
+    if (invited) return;
+    invited = true;
+    api.firstRun?.then(() => {
+      if (user) return;
+      step('Sign in with Google to keep your balls on every device.', 'not now', closeBox, 'sign in', () => { closeBox(); btn.click(); });
+      box.classList.add('invite');
+      box.hidden = false;
+      requestAnimationFrame(() => requestAnimationFrame(() => box.classList.add('open')));
+    });
   }
   // signing out on purpose: delete this device's copy only once the cloud surely has all of it
   async function leave() {
@@ -325,7 +338,8 @@ async function start() {
       // signed out without asking (or before the cloud had everything): hide, don't delete.
       // Once only, so habits added while signed out stay on screen.
       if (synced && !localStorage.getItem(AWAY)) api.stash();
-      return render();
+      render();
+      return invite();
     }
     if (!synced || synced === u.uid) api.unstash(); // never into someone else's account
     await connect();

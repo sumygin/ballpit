@@ -616,6 +616,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--muted-hover
 .acctbtns button { font-size: 14px; padding: 8px 14px; border-radius: 999px; background: var(--chip); }
 .acctbtns button:disabled { opacity: .4; cursor: default; }
 #acctYes { color: #e5484d; }
+#acct.invite #acctYes { color: inherit; font-weight: 650; }
 
 .setrow { display: flex; align-items: center; justify-content: space-between; min-height: 40px; font-size: 15px; }
 .setrow input { accent-color: var(--soft); }

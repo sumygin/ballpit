@@ -2358,9 +2358,22 @@
   });
   $('#helpBtn').addEventListener('click', openTour);
 
+  // the very first visit opens the tutorial by itself. sync.js offers sign-in once it is finished
+  let firstRun = null;
+  try {
+    if (!localStorage.getItem('ballpit.tour') && !localStorage.getItem(AWAY) && !holding()) {
+      firstRun = new Promise((done) => {
+        const finished = () => { if (tour.hidden) { next.removeEventListener('click', finished); done(); } };
+        next.addEventListener('click', finished);
+      });
+      openTour();
+    }
+  } catch (e) { /* ignore */ }
+
   /* ---------- console helpers: ballpit.export() / .import() / .backfill() ---------- */
 
   window.ballpit = {
+    firstRun,
     // copy this string to move everything to another browser
     export() {
       return JSON.stringify(snapshot());
