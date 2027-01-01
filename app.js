@@ -425,7 +425,7 @@
         if (now - lastTouch < 0.07) return; // sweeping across the pit patters rather than buzzes
         lastTouch = now;
         const f = clamp(30000 / r, 600, 1500) * (0.95 + Math.random() * 0.1);
-        blip(a, 'sine', f, f * 0.72, 0.04, 0.07);
+        blip(a, 'sine', f, f * 0.72, 0.05, 0.16);
       },
       click() {
         const a = ready();
@@ -1835,12 +1835,14 @@
   let finger = null, drag = null;
   const point = (e) => { pointer.x = e.clientX; pointer.y = e.clientY; pointer.on = true; };
   // a tap when the mouse comes up against a ball. Staying on it, or it rolling straight back, is silent
+  // the mouse pushes a ball away before reaching it, so "touching" starts a little outside the ball
+  const TOUCH = 34;
   let under = new Set();
   function touching(e) {
     const now = performance.now(), next = new Set();
     if (e.target === canvas) {
       for (const b of balls) {
-        if (b.dying || Math.hypot(b.x - e.clientX, b.y - e.clientY) > b.r + 6) continue;
+        if (b.dying || Math.hypot(b.x - e.clientX, b.y - e.clientY) > b.r + TOUCH) continue;
         next.add(b);
         if (under.has(b) || b === held || now - (b.touched || 0) < 500) continue;
         b.touched = now;
