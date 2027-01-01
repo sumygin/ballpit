@@ -1,0 +1,115 @@
+/* Every look but the original, which is style.css alone. Each only restyles: nothing moves.
+   themes.js draws the balls and logos to match. */
+
+@font-face { font-family: 'Pixelify Sans'; src: url('fonts/PixelifySans.ttf') format('truetype'); font-weight: 400 700; }
+@font-face { font-family: 'Pixelify Sans'; src: url('fonts/Digits.ttf') format('truetype'); font-weight: 400 700; unicode-range: U+30-39; }
+@font-face { font-family: 'Bricolage'; src: url('fonts/Bricolage.ttf') format('truetype'); font-weight: 200 800; }
+@font-face { font-family: 'Fredoka'; src: url('fonts/Fredoka.ttf') format('truetype'); font-weight: 300 700; }
+@font-face { font-family: 'Inter Tight'; src: url('fonts/InterTight.ttf') format('truetype'); font-weight: 100 900; }
+@font-face { font-family: 'Caveat'; src: url('fonts/Caveat.ttf') format('truetype'); font-weight: 400 700; }
+@font-face { font-family: 'Syne'; src: url('fonts/Syne.ttf') format('truetype'); font-weight: 400 800; }
+@font-face { font-family: 'Nunito'; src: url('fonts/Nunito.ttf') format('truetype'); font-weight: 200 1000; }
+
+/* fonts */
+:root[data-style="pixel"] :is(body, button, input, select, textarea) { font-family: 'Pixelify Sans', ui-monospace, monospace; }
+:root[data-style="sticker"] :is(body, button, input, select, textarea) { font-family: 'Bricolage', system-ui, sans-serif; }
+:root[data-style="gumball"] :is(body, button, input, select, textarea) { font-family: 'Fredoka', system-ui, sans-serif; }
+:root[data-style="flat"] :is(body, button, input, select, textarea) { font-family: 'Inter Tight', system-ui, sans-serif; }
+:root[data-style="crayon"] :is(body, button, input, select, textarea) { font-family: 'Caveat', cursive; }
+:root[data-style="riso"] :is(body, button, input, select, textarea) { font-family: 'Syne', system-ui, sans-serif; }
+:root[data-style="clay"] :is(body, button, input, select, textarea) { font-family: 'Nunito', system-ui, sans-serif; }
+
+/* room for letters that lean or stick out past their box */
+:root:not([data-style="og"]) .name span { padding-right: 6px; }
+
+/* ---------- pixel ---------- */
+
+:root[data-style="pixel"] { --ease: steps(8, end); }
+:root[data-style="pixel"] *, :root[data-style="pixel"] *::before, :root[data-style="pixel"] *::after { letter-spacing: 0 !important; }
+:root[data-style="pixel"] img { image-rendering: pixelated; }
+:root[data-style="pixel"] #gear .g-og { display: none; }
+:root[data-style="pixel"] #gear .g-px { display: block; }
+:root[data-style="pixel"] .calbtn svg { shape-rendering: crispEdges; }
+:root[data-style="pixel"] .calbtn rect { rx: 0; }
+/* everything keeps its own shape; filled ones get their round corners cut in steps of --u */
+:root[data-style="pixel"] :is(.card, #span, #spanThumb, .yr, .lvtag, .meta .streak, .seg button, #freq, #calFreq, #calType, .acts button,
+.lv input, #advN, #frEmail, .setrow input[type=time], .acctbtns button, #looks button, #away, #tourNext, #tourPit) {
+  --u: 2px;
+  clip-path: polygon(calc(var(--u) * 4) 0, calc(100% - var(--u) * 4) 0, calc(100% - var(--u) * 4) calc(var(--u) * 1), calc(100% - var(--u) * 2) calc(var(--u) * 1), calc(100% - var(--u) * 2) calc(var(--u) * 2), calc(100% - var(--u) * 1) calc(var(--u) * 2), calc(100% - var(--u) * 1) calc(var(--u) * 4), 100% calc(var(--u) * 4), 100% calc(100% - var(--u) * 4), calc(100% - var(--u) * 1) calc(100% - var(--u) * 4), calc(100% - var(--u) * 1) calc(100% - var(--u) * 2), calc(100% - var(--u) * 2) calc(100% - var(--u) * 2), calc(100% - var(--u) * 2) calc(100% - var(--u) * 1), calc(100% - var(--u) * 4) calc(100% - var(--u) * 1), calc(100% - var(--u) * 4) 100%, calc(var(--u) * 4) 100%, calc(var(--u) * 4) calc(100% - var(--u) * 1), calc(var(--u) * 2) calc(100% - var(--u) * 1), calc(var(--u) * 2) calc(100% - var(--u) * 2), calc(var(--u) * 1) calc(100% - var(--u) * 2), calc(var(--u) * 1) calc(100% - var(--u) * 4), 0 calc(100% - var(--u) * 4), 0 calc(var(--u) * 4), calc(var(--u) * 1) calc(var(--u) * 4), calc(var(--u) * 1) calc(var(--u) * 2), calc(var(--u) * 2) calc(var(--u) * 2), calc(var(--u) * 2) calc(var(--u) * 1), calc(var(--u) * 4) calc(var(--u) * 1));
+}
+:root[data-style="pixel"] .card { --u: 5px; }
+:root[data-style="pixel"] :is(#span, .yr, #tourNext, #tourPit) { --u: 3px; }
+:root[data-style="pixel"] #spanThumb { --u: 2px; }
+:root[data-style="pixel"] #looks button[aria-checked="true"] { background: var(--ink); color: var(--bg); }
+:root[data-style="pixel"] .c.today { box-shadow: inset 0 0 0 3px var(--ink); }
+:root[data-style="pixel"] :is(button, input):focus-visible { outline: 3px solid var(--ink); outline-offset: -3px; }
+:root[data-style="pixel"] .name span { font-weight: 700; }
+:root[data-style="pixel"] :is(#date, .lvtag) { text-transform: uppercase; }
+
+/* ---------- sticker ---------- */
+
+:root[data-style="sticker"] { --drop: #1c1c1e; }
+:root[data-style="sticker"] .name span { font-weight: 800; filter: drop-shadow(1.5px 0 0 var(--ink)) drop-shadow(-1.5px 0 0 var(--ink)) drop-shadow(0 1.5px 0 var(--ink)) drop-shadow(0 -1.5px 0 var(--ink)); }
+:root[data-style="sticker"] :is(#span, .meta .streak, .lvtag, #looks button) { border: 2px solid var(--ink); box-shadow: 3px 3px 0 var(--drop); }
+:root[data-style="sticker"] :is(.meta .streak, .habit .lvtag) { color: #1c1c1e; background: var(--c); }
+:root[data-style="sticker"] #spanThumb { background: #F6BE2C; border: 2px solid #1c1c1e; box-shadow: none; }
+:root[data-style="sticker"] #span button.on { color: #1c1c1e; }
+:root[data-style="sticker"] #looks button[aria-checked="true"] { background: #F6BE2C; color: #1c1c1e; }
+
+/* ---------- gumball ---------- */
+
+:root[data-style="gumball"] .name span { font-weight: 700; filter: drop-shadow(0 2px 0 rgba(0, 0, 0, .18)); }
+:root[data-style="gumball"] :is(.meta .streak, .habit .lvtag) { color: #1c1c1e; background: linear-gradient(#ffffff66, #ffffff00 55%), var(--c); }
+:root[data-style="gumball"] #span { box-shadow: inset 0 2px 5px rgba(0, 0, 0, .12); }
+:root[data-style="gumball"] #spanThumb { box-shadow: 0 3px 0 var(--muted); }
+:root[data-style="gumball"] #looks button { border-radius: 99px; }
+
+/* ---------- flat ---------- */
+
+:root[data-style="flat"] .name span { font-weight: 900; text-transform: uppercase; letter-spacing: -.045em; }
+:root[data-style="flat"] :is(#span, #spanThumb, .lvtag, .meta .streak, #looks button, .card) { border-radius: 0; }
+:root[data-style="flat"] #span { background: none; box-shadow: 0 2px 0 var(--ink); }
+:root[data-style="flat"] #spanThumb { background: var(--ink); box-shadow: none; }
+:root[data-style="flat"] #span button.on { color: var(--bg); }
+:root[data-style="flat"] :is(.meta .streak, .habit .lvtag) { color: #1c1c1e; background: var(--c); font-weight: 600; }
+:root[data-style="flat"] #date { color: var(--ink); font-weight: 600; }
+:root[data-style="flat"] #brand .title { font-weight: 900; text-transform: uppercase; }
+@media (min-width: 720px) { :root[data-style="flat"] #side { border-right: 3px solid var(--ink); } }
+
+/* ---------- crayon ---------- */
+
+:root[data-style="crayon"] .name span { font-size: 40px; font-weight: 700; letter-spacing: 0; }
+:root[data-style="crayon"] :is(.meta, #date, #tools button, .lvtext, .lvprog, #addBtn, #looks button, #tourText, .frnote, #calStats) { font-size: 18px; }
+:root[data-style="crayon"] :is(.meta .type, .lvtag) { font-size: 14px; }
+:root[data-style="crayon"] #span button { font-size: 19px; text-transform: none; letter-spacing: 0; }
+:root[data-style="crayon"] #span { background: none; border: 2px solid var(--ink); border-radius: 255px 18px 225px 18px / 18px 225px 18px 255px; padding: 2px; }
+:root[data-style="crayon"] #spanThumb { top: 2px; background: none; border: 2px solid #F25F5C; box-shadow: none; border-radius: 50% 45% 52% 48%; }
+:root[data-style="crayon"] :is(.meta .streak, .habit .lvtag, #looks button) { background: none; border: 2px solid var(--c, var(--muted)); color: var(--ink); border-radius: 255px 12px 225px 12px / 12px 225px 12px 255px; }
+:root[data-style="crayon"] #looks button[aria-checked="true"] { border-color: #F25F5C; }
+
+/* ---------- riso ---------- */
+
+:root[data-style="riso"] .name span { font-size: 26px; font-weight: 800; letter-spacing: -.01em; }
+:root[data-style="riso"] .habit.filled .name span { filter: drop-shadow(3px 2px 0 color-mix(in srgb, var(--c) 35%, transparent)); }
+:root[data-style="riso"] :is(#span, #spanThumb, .meta .streak, .lvtag, #looks button) { border-radius: 3px; }
+:root[data-style="riso"] #span { background: var(--ink); }
+:root[data-style="riso"] #span button { color: var(--bg); padding: 0 9px; }
+:root[data-style="riso"] #span button.on { color: #1c1c1e; }
+:root[data-style="riso"] #span .arrow { color: var(--soft); }
+:root[data-style="riso"] #spanThumb { background: #F6BE2C; box-shadow: none; }
+:root[data-style="riso"] :is(.meta .streak, .habit .lvtag) { color: #1c1c1e; background: var(--c); }
+
+/* ---------- clay ---------- */
+
+:root[data-style="clay"] { --puff: inset 0 2px 2px #fff, inset 0 -2px 3px rgba(0, 0, 0, .1), 0 4px 8px rgba(0, 0, 0, .1); }
+:root[data-style="clay"] .name span { font-weight: 900; filter: drop-shadow(0 3px 3px rgba(0, 0, 0, .18)); }
+:root[data-style="clay"] :is(#span, .meta .streak, .lvtag, #looks button) { box-shadow: var(--puff); }
+:root[data-style="clay"] #spanThumb { box-shadow: var(--puff); }
+:root[data-style="clay"] :is(.meta .streak, .habit .lvtag) { color: var(--ink); background: color-mix(in srgb, var(--c) 40%, var(--card)); }
+:root[data-style="clay"] #looks button[aria-checked="true"] { box-shadow: var(--puff), 0 0 0 2px var(--ink); }
+
+/* dark: light and dark by hand works by switching these rules on and off, so keep them in this form */
+@media (prefers-color-scheme: dark) {
+  :root[data-style="sticker"] { --drop: #000; }
+  :root[data-style="clay"] { --puff: inset 0 2px 2px rgba(255, 255, 255, .12), inset 0 -2px 3px rgba(0, 0, 0, .4), 0 4px 8px rgba(0, 0, 0, .45); }
+}

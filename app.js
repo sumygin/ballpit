@@ -35,7 +35,7 @@
     '#8F4670', // plum
   ];
 
-  const VERSION = '1.2.3'; // the one version number; npm run ios copies it to package.json and Xcode
+  const VERSION = '1.3.0'; // the one version number; npm run ios copies it to package.json and Xcode
   const KEY = 'ballpit.v1';
   const $ = (s) => document.querySelector(s);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -743,6 +743,7 @@
     if (!b) return;
     balls.splice(balls.indexOf(b), 1); // the ash takes its place
     if (held === b) held = null;
+    effects.push({ soot: true, life: 4, t: 0, x: b.x, y: b.y, r0: b.r });
     for (let i = 0; i < 10; i++) {
       effects.push({
         smoke: true, life: 1.2 + Math.random() * 0.9, t: -Math.random() * 0.2,
@@ -868,7 +869,7 @@
     const top = W.top + (W.desktop ? 32 : 16);
     const soft = getComputedStyle(side).getPropertyValue('--soft');
     ctx.fillStyle = ctx.strokeStyle = soft;
-    ctx.font = "14px 'Pixelify Sans', monospace";
+    ctx.font = `13px ${getComputedStyle(side).fontFamily}`;
     ctx.textAlign = 'center';
     for (const [o, z] of zones) {
       const f = friends.find((x) => x.id === o);
@@ -916,49 +917,16 @@
     requestAnimationFrame(frame);
   }
 
-  const ghostEdge = 'rgba(0,0,0,.18)';
-
-  // the border round a ball, and round each band added by a level: its own colour, a bit darker
-  const borders = new Map();
-  function borderOf(color) {
-    let c = borders.get(color);
-    if (!c) borders.set(color, (c = `rgb(${hexToRgb(color).map((v) => Math.round(v * 0.76))})`));
-    return c;
-  }
-
   const levelOf = (b) => {
     const pr = progCache.get(b.h);
     return pr ? pr.dayLevel[b.d] || 0 : 0;
   };
 
-  // the 8-bit look: everything in the pit is made of square pixels this many CSS pixels wide
+  // the pixel theme's effects are made of square blocks this many CSS pixels wide
   const PX = 3;
   const snap = (v) => Math.round(v / PX) * PX;
-
-  // a ball as a little picture, one canvas pixel per block, made once for each colour, level and size
-  const sprites = new Map();
-  function sprite(color, bands, cells) {
-    const key = `${color} ${bands} ${cells}`;
-    let s = sprites.get(key);
-    if (s) return s;
-    s = document.createElement('canvas');
-    s.width = s.height = cells;
-    const g = s.getContext('2d'), R0 = cells / 2, dark = borderOf(color);
-    for (let y = 0; y < cells; y++) {
-      for (let x = 0; x < cells; x++) {
-        const dx = x + 0.5 - R0, dy = y + 0.5 - R0, far = Math.hypot(dx, dy);
-        if (far > R0) continue;
-        let c = color;
-        // the outline, then for each level a gap and another ring, all in whole blocks so they stay crisp
-        const deep = Math.floor((R0 - far) / Math.max(1, Math.round(R0 * 0.11)));
-        if (deep % 2 === 0 && deep <= bands * 2) c = dark;
-        g.fillStyle = c;
-        g.fillRect(x, y, 1, 1);
-      }
-    }
-    sprites.set(key, s);
-    return s;
-  }
+  // one of the same few numbers for the same ball every time, so it keeps its look
+  const seedOf = (b) => [...String(b.d)].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) % 9973, 0);
 
   // a round shape out of blocks: filled, or just its outline
   function disc(g, x, y, r, hollow) {
@@ -971,6 +939,7 @@
     }
   }
   const block = (g, x, y, size) => { const n = Math.max(PX, snap(size)); g.fillRect(snap(x - n / 2), snap(y - n / 2), n, n); };
+  const round = (g, x, y, r) => { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); };
 
   function draw() {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -980,20 +949,35 @@
     drawZones();
     const seen = (b, r) => b.y > W.top - r * 3 && b.y < innerHeight + r * 3;
 
+    const pixel = Looks.pixel();
     for (const e of effects) {
+      if (e.soot) { // a mark where the ball was, slowly gone
+        if (pixel) continue;
+        const g = ctx.createRadialGradient(e.x, e.y, 0, e.x, e.y, e.r0 * 1.25);
+        g.addColorStop(0, 'rgba(110,78,70,.75)');
+        g.addColorStop(0.65, 'rgba(110,78,70,.45)');
+        g.addColorStop(1, 'rgba(110,78,70,0)');
+        ctx.globalAlpha = 1 - Math.max(0, e.t) ** 2;
+        ctx.fillStyle = g;
+        round(ctx, e.x, e.y, e.r0 * 1.25);
+        continue;
+      }
       if (e.smoke) {
         if (e.t < 0) continue;
         const s = e.t * e.life;
         ctx.globalAlpha = 0.3 * (1 - e.t);
         ctx.fillStyle = '#8f8a86';
-        block(ctx, e.x + e.vx * s, e.y + e.vy * s, e.r0 * (1.6 + e.t * 3));
+        if (pixel) block(ctx, e.x + e.vx * s, e.y + e.vy * s, e.r0 * (1.6 + e.t * 3));
+        else round(ctx, e.x + e.vx * s, e.y + e.vy * s, e.r0 * (1 + e.t * 2));
         continue;
       }
       if (e.ash) { // still where it started until its moment comes, then up, and down again
         const s = Math.max(0, e.t) * e.life;
         ctx.globalAlpha = 1 - Math.max(0, e.t) ** 2;
         ctx.fillStyle = e.c;
-        block(ctx, e.x + e.vx * s, e.y + e.vy * s + 170 * s * s, e.dot * 2);
+        const x = e.x + e.vx * s, y = e.y + e.vy * s + 170 * s * s, half = e.dot * (1 - Math.max(0, e.t) * 0.7);
+        if (pixel) block(ctx, x, y, e.dot * 2);
+        else ctx.fillRect(x - half, y - half, half * 2, half * 2);
         continue;
       }
       if (e.t < 0) continue;
@@ -1001,20 +985,25 @@
       if (e.dot) {
         ctx.globalAlpha = 1 - e.t;
         ctx.fillStyle = e.c;
-        block(ctx, e.x + e.vx * k * 0.5, e.y + e.vy * k * 0.5 + 50 * e.t * e.t, e.dot * 2);
+        const x = e.x + e.vx * k * 0.5, y = e.y + e.vy * k * 0.5 + 50 * e.t * e.t;
+        if (pixel) block(ctx, x, y, e.dot * 2);
+        else round(ctx, x, y, e.dot);
         continue;
       }
       ctx.globalAlpha = (1 - e.t) * 0.7;
       ctx.fillStyle = e.c;
-      disc(ctx, e.x, e.y, e.r0 + k * 26, true);
+      if (pixel) { disc(ctx, e.x, e.y, e.r0 + k * 26, true); continue; }
+      ctx.strokeStyle = e.c;
+      ctx.lineWidth = 2 * (1 - e.t) + 0.5;
+      ctx.beginPath();
+      ctx.arc(e.x, e.y, e.r0 + k * 26, 0, Math.PI * 2);
+      ctx.stroke();
     }
-    ctx.imageSmoothingEnabled = false;
     for (const b of balls) {
       const r = radius(b);
       if (r < 0.3 || !seen(b, r)) continue;
       ctx.globalAlpha = b.dying ? 1 - b.die * 0.6 : 1;
-      const cells = Math.max(2, Math.round((r * 2) / PX)), size = cells * PX;
-      ctx.drawImage(sprite(b.c, bandsOf(b), cells), snap(b.x - size / 2), snap(b.y - size / 2), size, size);
+      Looks.ball(ctx, b.c, bandsOf(b), r, b.x, b.y, seedOf(b));
     }
     ctx.restore();
   }
@@ -1212,7 +1201,7 @@
     calBtn.type = 'button';
     calBtn.className = 'calbtn';
     calBtn.title = 'Calendar';
-    calBtn.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" shape-rendering="crispEdges"><g fill="currentColor"><rect x="1" y="1" width="4" height="4"/><rect x="6" y="1" width="4" height="4"/><rect x="11" y="1" width="4" height="4" opacity=".4"/><rect x="1" y="6" width="4" height="4" opacity=".4"/><rect x="6" y="6" width="4" height="4"/><rect x="11" y="6" width="4" height="4"/><rect x="1" y="11" width="4" height="4"/><rect x="6" y="11" width="4" height="4" opacity=".4"/><rect x="11" y="11" width="4" height="4"/></g></svg>';
+    calBtn.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><g fill="currentColor"><rect x="1" y="1" width="4" height="4" rx="1"/><rect x="6" y="1" width="4" height="4" rx="1"/><rect x="11" y="1" width="4" height="4" rx="1" opacity=".4"/><rect x="1" y="6" width="4" height="4" rx="1" opacity=".4"/><rect x="6" y="6" width="4" height="4" rx="1"/><rect x="11" y="6" width="4" height="4" rx="1"/><rect x="1" y="11" width="4" height="4" rx="1"/><rect x="6" y="11" width="4" height="4" rx="1" opacity=".4"/><rect x="11" y="11" width="4" height="4" rx="1"/></g></svg>';
     const del = document.createElement('button');
     del.type = 'button';
     del.className = 'del';
@@ -2089,7 +2078,8 @@
   const drawTheme = () => {
     for (const r of darkRules) r.media.mediaText = { auto: '(prefers-color-scheme: dark)', light: 'not all', dark: 'all' }[theme];
     document.documentElement.style.colorScheme = theme === 'auto' ? 'light dark' : theme; // form fields and scrollbars
-    themeBtn.textContent = `theme ${theme}`;
+    themeBtn.textContent = `appearance ${theme}`;
+    Looks.refresh();
   };
   themeBtn.addEventListener('click', () => {
     theme = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
@@ -2097,6 +2087,11 @@
     drawTheme();
   });
   drawTheme();
+
+  // another theme: other fonts, so other widths for the list and the period bar
+  const refit = () => { layout(); drawBar(); };
+  Looks.onChange(() => { refit(); document.fonts.ready.then(refit); });
+  document.fonts.addEventListener('loadingdone', refit);
 
   // one daily notification, in the iPhone app only. Kept per device, off until switched on.
   const notes = window.Capacitor?.isNativePlatform?.() && window.Capacitor.Plugins?.LocalNotifications;
@@ -2240,14 +2235,13 @@
     }
     tx.setTransform(d, 0, 0, d, 0, 0);
     tx.clearRect(0, 0, w, PH);
-    tx.imageSmoothingEnabled = false;
-    const cells = Math.round((PR * 2) / PX), size = cells * PX;
-    for (const b of mini) tx.drawImage(sprite(b.c, 0, cells), snap(b.x - size / 2), snap(b.y - size / 2), size, size);
+    for (const b of mini) Looks.ball(tx, b.c, 0, PR, b.x, b.y, b.i);
     for (const p of bits) {
       p.t += 1 / 60; p.vy += 0.12; p.x += p.vx; p.y += p.vy;
       tx.globalAlpha = Math.max(0, 1 - p.t);
       tx.fillStyle = p.c;
-      block(tx, p.x, p.y, p.s * 2);
+      if (Looks.pixel()) block(tx, p.x, p.y, p.s * 2);
+      else tx.fillRect(p.x - p.s, p.y - p.s, p.s * 2, p.s * 2);
     }
     tx.globalAlpha = 1;
     bits = bits.filter((p) => p.t < 1);

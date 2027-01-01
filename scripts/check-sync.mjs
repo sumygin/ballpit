@@ -1,5 +1,5 @@
 // Fails if the website and the iPhone app would not run the same code. Run after `npm run ios`.
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
 
 process.chdir(new URL('..', import.meta.url).pathname);
 const problems = [];
@@ -7,7 +7,7 @@ const COPIES = ['www', 'ios/App/App/public'];
 const VENDOR = '  <script src="vendor.js"></script>\n'; // the one line only the app has
 
 for (const dir of COPIES) {
-  for (const f of ['app.js', 'style.css', 'sync.js', 'friends.js', 'count.js', 'firebase-config.js', 'ballpit_icon.png', 'index.html', 'fonts/PixelifySans.ttf', 'fonts/Digits.ttf']) {
+  for (const f of ['app.js', 'style.css', 'themes.css', 'themes.js', 'sync.js', 'friends.js', 'count.js', 'privacy.html', 'firebase-config.js', 'ballpit_icon.png', 'index.html', ...readdirSync('fonts').map((f) => `fonts/${f}`)]) {
     const copy = `${dir}/${f}`;
     if (!existsSync(copy)) { problems.push(`${copy} is missing`); continue; }
     let there = readFileSync(copy);
