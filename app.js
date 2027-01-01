@@ -352,7 +352,7 @@
 
   // synthesised sounds (Web Audio): a soft pop for completing a habit, a tiny tick for ball hits
   const sfx = (() => {
-    let ac = null, early = false, lastTick = 0, muted = false;
+    let ac = null, early = false, lastTick = 0, lastTouch = 0, muted = false;
     try { muted = localStorage.getItem('ballpit.muted') === '1'; } catch (e) { /* ignore */ }
     const AC = window.AudioContext || window.webkitAudioContext;
     // after the computer sleeps, the old context can claim to be running and still play nothing,
@@ -360,7 +360,7 @@
     let seen = Date.now();
     const dropIfSlept = () => {
       const now = Date.now();
-      if (ac && now - seen > 10000) { ac.close().catch(() => {}); ac = null; lastTick = 0; }
+      if (ac && now - seen > 10000) { ac.close().catch(() => {}); ac = null; lastTick = lastTouch = 0; }
       seen = now;
     };
     setInterval(dropIfSlept, 2000);
@@ -384,7 +384,7 @@
     const touched = () => {
       if (early && navigator.userActivation.hasBeenActive) {
         early = false;
-        if (ac && ac.state !== 'running') { ac.close().catch(() => {}); ac = null; lastTick = 0; }
+        if (ac && ac.state !== 'running') { ac.close().catch(() => {}); ac = null; lastTick = lastTouch = 0; }
       }
       ready();
     };
@@ -416,6 +416,16 @@
         const k = (0.97 + Math.random() * 0.06) * 2 ** (Math.min(step, 6) / 6);
         blip(a, 'sine', 700 * k, 150 * k, 0.16, 0.42);        // the body of the pop
         blip(a, 'triangle', 1500 * k, 380 * k, 0.07, 0.1);    // a little snap on top
+      },
+      // the mouse meeting a ball: a short, quiet wooden tap, lower for a bigger ball
+      touch(r) {
+        const a = ready();
+        if (!a || a.state !== 'running') return;
+        const now = a.currentTime;
+        if (now - lastTouch < 0.07) return; // sweeping across the pit patters rather than buzzes
+        lastTouch = now;
+        const f = clamp(30000 / r, 600, 1500) * (0.95 + Math.random() * 0.1);
+        blip(a, 'sine', f, f * 0.72, 0.04, 0.07);
       },
       click() {
         const a = ready();
@@ -1824,8 +1834,23 @@
   // a mouse pushes balls just by hovering; a finger only while it is down, and only if it started in the pit
   let finger = null, drag = null;
   const point = (e) => { pointer.x = e.clientX; pointer.y = e.clientY; pointer.on = true; };
+  // a tap when the mouse comes up against a ball. Staying on it, or it rolling straight back, is silent
+  let under = new Set();
+  function touching(e) {
+    const now = performance.now(), next = new Set();
+    if (e.target === canvas) {
+      for (const b of balls) {
+        if (b.dying || Math.hypot(b.x - e.clientX, b.y - e.clientY) > b.r + 6) continue;
+        next.add(b);
+        if (under.has(b) || b === held || now - (b.touched || 0) < 500) continue;
+        b.touched = now;
+        sfx.touch(b.r);
+      }
+    }
+    under = next;
+  }
   addEventListener('pointermove', (e) => {
-    if (e.pointerType === 'mouse') return point(e);
+    if (e.pointerType === 'mouse') { point(e); return touching(e); }
     if (e.pointerId === finger) point(e);
   });
   canvas.addEventListener('pointerdown', (e) => {
