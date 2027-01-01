@@ -427,6 +427,17 @@
         const f = clamp(14000 / r, 280, 650) * (0.95 + Math.random() * 0.1);
         blip(a, 'sine', f, f * 0.72, 0.05, 0.06);
       },
+      // level up: a boom, then a power-up run climbing to a held top note
+      levelUp() {
+        const a = ready();
+        if (!a) return;
+        blip(a, 'sine', 140, 34, 0.6, 0.7);
+        [262, 330, 392, 523, 659, 784, 1047, 1319].forEach((f, i) => setTimeout(() => blip(ready() || a, 'square', f, f, 0.09, 0.09), i * 55));
+        setTimeout(() => {
+          for (const f of [1047, 1319, 1568]) blip(ready() || a, 'square', f, f * 0.99, 0.6, 0.07);
+          blip(ready() || a, 'sine', 110, 45, 0.5, 0.6);
+        }, 480);
+      },
       // a ticked habit's ball hitting the pit
       thump() {
         const a = ready();
@@ -464,6 +475,8 @@
   // for a knock, plus a length in seconds for a rumble. Low sharpness is a thump, high is a click
   const FEEL = {
     done: [[0, 0.5, 0.2, 0.07], [0.08, 1, 0.5], [0.17, 0.6, 0.9]],               // winds up, snaps home, sparkles
+    levelUp: [[0, 0.5, 0.2, 0.1], [0.11, 0.7, 0.4, 0.1], [0.22, 0.85, 0.6, 0.1], [0.34, 1, 0.9], // winds up
+      [0.48, 1, 0.2], [0.48, 1, 0.1, 0.4], [0.66, 0.9, 0.6], [0.78, 0.9, 0.8], [0.9, 1, 1]],      // and goes off
     land: [[0, 1, 0.15], [0, 0.85, 0.1, 0.15], [0.13, 0.65, 0.65], [0.23, 0.35, 0.9]], // the ball arriving: the big one
     finish: [[0, 0.6, 0.5], [0.09, 0.75, 0.6], [0.18, 0.9, 0.7], [0.3, 1, 0.3], [0.3, 0.6, 0.2, 0.25]],
     burn: [[0, 0.4, 0.2], [0.07, 0.25, 0.35], [0.14, 0.15, 0.5]],                // losing one is only a small crumble
@@ -594,10 +607,10 @@
     burst(b);
     shake();
   }
-  function shake() {
+  function shake(hard = 1) {
     if (calm()) return;
     const at = ['0 0', '-7px 4px', '6px -3px', '-3px 2px', '0 0'];
-    for (const el of [canvas, side]) el.animate(at.map((translate) => ({ translate })), { duration: 340 });
+    for (const el of [canvas, side]) el.animate(at.map((p) => ({ translate: p.split(' ').map((v) => `${parseFloat(v) * hard}px`).join(' ') })), { duration: 340 * Math.sqrt(hard) });
   }
 
   // a landing ball nudges its neighbours, so the pit hops a little
@@ -730,7 +743,6 @@
     if (!b) return;
     balls.splice(balls.indexOf(b), 1); // the ash takes its place
     if (held === b) held = null;
-    effects.push({ soot: true, life: 4, t: 0, x: b.x, y: b.y, r0: b.r });
     for (let i = 0; i < 10; i++) {
       effects.push({
         smoke: true, life: 1.2 + Math.random() * 0.9, t: -Math.random() * 0.2,
@@ -856,7 +868,7 @@
     const top = W.top + (W.desktop ? 32 : 16);
     const soft = getComputedStyle(side).getPropertyValue('--soft');
     ctx.fillStyle = ctx.strokeStyle = soft;
-    ctx.font = '12px -apple-system, system-ui, sans-serif';
+    ctx.font = "14px 'Pixelify Sans', monospace";
     ctx.textAlign = 'center';
     for (const [o, z] of zones) {
       const f = friends.find((x) => x.id === o);
@@ -919,6 +931,47 @@
     return pr ? pr.dayLevel[b.d] || 0 : 0;
   };
 
+  // the 8-bit look: everything in the pit is made of square pixels this many CSS pixels wide
+  const PX = 3;
+  const snap = (v) => Math.round(v / PX) * PX;
+
+  // a ball as a little picture, one canvas pixel per block, made once for each colour, level and size
+  const sprites = new Map();
+  function sprite(color, bands, cells) {
+    const key = `${color} ${bands} ${cells}`;
+    let s = sprites.get(key);
+    if (s) return s;
+    s = document.createElement('canvas');
+    s.width = s.height = cells;
+    const g = s.getContext('2d'), R0 = cells / 2, dark = borderOf(color);
+    for (let y = 0; y < cells; y++) {
+      for (let x = 0; x < cells; x++) {
+        const dx = x + 0.5 - R0, dy = y + 0.5 - R0, far = Math.hypot(dx, dy);
+        if (far > R0) continue;
+        let c = color;
+        // the outline, then for each level a gap and another ring, all in whole blocks so they stay crisp
+        const deep = Math.floor((R0 - far) / Math.max(1, Math.round(R0 * 0.11)));
+        if (deep % 2 === 0 && deep <= bands * 2) c = dark;
+        g.fillStyle = c;
+        g.fillRect(x, y, 1, 1);
+      }
+    }
+    sprites.set(key, s);
+    return s;
+  }
+
+  // a round shape out of blocks: filled, or just its outline
+  function disc(g, x, y, r, hollow) {
+    for (let py = snap(y - r); py < y + r; py += PX) {
+      const dy = py + PX / 2 - y;
+      if (Math.abs(dy) > r) continue;
+      const w = Math.sqrt(r * r - dy * dy), from = snap(x - w), to = snap(x + w);
+      if (!hollow || Math.abs(dy) > r - PX) g.fillRect(from, py, to - from, PX);
+      else { g.fillRect(from, py, PX, PX); g.fillRect(to - PX, py, PX, PX); }
+    }
+  }
+  const block = (g, x, y, size) => { const n = Math.max(PX, snap(size)); g.fillRect(snap(x - n / 2), snap(y - n / 2), n, n); };
+
   function draw() {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, innerWidth, innerHeight);
@@ -928,29 +981,19 @@
     const seen = (b, r) => b.y > W.top - r * 3 && b.y < innerHeight + r * 3;
 
     for (const e of effects) {
-      if (e.soot) { // a mark where the ball was, slowly gone
-        const g = ctx.createRadialGradient(e.x, e.y, 0, e.x, e.y, e.r0 * 1.25);
-        g.addColorStop(0, 'rgba(110,78,70,.75)');
-        g.addColorStop(0.65, 'rgba(110,78,70,.45)');
-        g.addColorStop(1, 'rgba(110,78,70,0)');
-        ctx.globalAlpha = 1 - Math.max(0, e.t) ** 2;
-        ctx.fillStyle = g;
-        ctx.beginPath(); ctx.arc(e.x, e.y, e.r0 * 1.25, 0, Math.PI * 2); ctx.fill();
-        continue;
-      }
       if (e.smoke) {
         if (e.t < 0) continue;
         const s = e.t * e.life;
-        ctx.globalAlpha = 0.28 * (1 - e.t);
+        ctx.globalAlpha = 0.3 * (1 - e.t);
         ctx.fillStyle = '#8f8a86';
-        ctx.beginPath(); ctx.arc(e.x + e.vx * s, e.y + e.vy * s, e.r0 * (1 + e.t * 2), 0, Math.PI * 2); ctx.fill();
+        block(ctx, e.x + e.vx * s, e.y + e.vy * s, e.r0 * (1.6 + e.t * 3));
         continue;
       }
-      if (e.ash) { // still where the ball was until its moment comes, then up, and down again
-        const s = Math.max(0, e.t) * e.life, size = e.dot * (1 - Math.max(0, e.t) * 0.7);
+      if (e.ash) { // still where it started until its moment comes, then up, and down again
+        const s = Math.max(0, e.t) * e.life;
         ctx.globalAlpha = 1 - Math.max(0, e.t) ** 2;
         ctx.fillStyle = e.c;
-        ctx.fillRect(e.x + e.vx * s - size, e.y + e.vy * s + 170 * s * s - size, size * 2, size * 2);
+        block(ctx, e.x + e.vx * s, e.y + e.vy * s + 170 * s * s, e.dot * 2);
         continue;
       }
       if (e.t < 0) continue;
@@ -958,39 +1001,20 @@
       if (e.dot) {
         ctx.globalAlpha = 1 - e.t;
         ctx.fillStyle = e.c;
-        ctx.beginPath();
-        ctx.arc(e.x + e.vx * k * 0.5, e.y + e.vy * k * 0.5 + 50 * e.t * e.t, e.dot, 0, Math.PI * 2);
-        ctx.fill();
+        block(ctx, e.x + e.vx * k * 0.5, e.y + e.vy * k * 0.5 + 50 * e.t * e.t, e.dot * 2);
         continue;
       }
-      ctx.globalAlpha = (1 - e.t) * 0.55;
-      ctx.strokeStyle = e.c;
-      ctx.lineWidth = 2 * (1 - e.t) + 0.5;
-      ctx.beginPath();
-      ctx.arc(e.x, e.y, e.r0 + k * 26, 0, Math.PI * 2);
-      ctx.stroke();
+      ctx.globalAlpha = (1 - e.t) * 0.7;
+      ctx.fillStyle = e.c;
+      disc(ctx, e.x, e.y, e.r0 + k * 26, true);
     }
+    ctx.imageSmoothingEnabled = false;
     for (const b of balls) {
       const r = radius(b);
       if (r < 0.3 || !seen(b, r)) continue;
       ctx.globalAlpha = b.dying ? 1 - b.die * 0.6 : 1;
-      // a plain ball is its colour inside a border. Each level adds both again, further in
-      for (let i = 0; i <= bandsOf(b); i++) {
-        const edge = r * (1 - 0.22 * i);
-        ctx.fillStyle = borderOf(b.c);
-        ctx.beginPath();
-        ctx.arc(b.x, b.y, edge, 0, Math.PI * 2);
-        ctx.fill();
-        if (b.c === GHOST) {
-          ctx.strokeStyle = ghostEdge;
-          ctx.lineWidth = 1;
-          ctx.stroke();
-        }
-        ctx.fillStyle = b.c;
-        ctx.beginPath();
-        ctx.arc(b.x, b.y, edge - r * (i ? 0.11 : 0.14), 0, Math.PI * 2);
-        ctx.fill();
-      }
+      const cells = Math.max(2, Math.round((r * 2) / PX)), size = cells * PX;
+      ctx.drawImage(sprite(b.c, bandsOf(b), cells), snap(b.x - size / 2), snap(b.y - size / 2), size, size);
     }
     ctx.restore();
   }
@@ -1188,7 +1212,7 @@
     calBtn.type = 'button';
     calBtn.className = 'calbtn';
     calBtn.title = 'Calendar';
-    calBtn.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><g fill="currentColor"><rect x="1" y="1" width="4" height="4" rx="1"/><rect x="6" y="1" width="4" height="4" rx="1"/><rect x="11" y="1" width="4" height="4" rx="1" opacity=".4"/><rect x="1" y="6" width="4" height="4" rx="1" opacity=".4"/><rect x="6" y="6" width="4" height="4" rx="1"/><rect x="11" y="6" width="4" height="4" rx="1"/><rect x="1" y="11" width="4" height="4" rx="1"/><rect x="6" y="11" width="4" height="4" rx="1" opacity=".4"/><rect x="11" y="11" width="4" height="4" rx="1"/></g></svg>';
+    calBtn.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" shape-rendering="crispEdges"><g fill="currentColor"><rect x="1" y="1" width="4" height="4"/><rect x="6" y="1" width="4" height="4"/><rect x="11" y="1" width="4" height="4" opacity=".4"/><rect x="1" y="6" width="4" height="4" opacity=".4"/><rect x="6" y="6" width="4" height="4"/><rect x="11" y="6" width="4" height="4"/><rect x="1" y="11" width="4" height="4"/><rect x="6" y="11" width="4" height="4" opacity=".4"/><rect x="11" y="11" width="4" height="4"/></g></svg>';
     const del = document.createElement('button');
     del.type = 'button';
     del.className = 'del';
@@ -1389,25 +1413,48 @@
     }, { passive: false });
   }
 
+  const banner = document.body.appendChild(document.createElement('div'));
+  banner.id = 'banner';
+  banner.setAttribute('role', 'status');
+  const glow = document.body.appendChild(document.createElement('div'));
+  glow.id = 'glow';
+
+  // the biggest moment in the game: a banner, the screen lit in the habit's colour, a fountain of pixels
+  // and the whole pit thrown in the air, just after the new ball has landed
   function levelUp(r, id) {
     r.el.classList.remove('lvlup');
     void r.el.offsetWidth;
     r.el.classList.add('lvlup');
     setTimeout(() => r.el.classList.remove('lvlup'), 1000);
-    // after the new ball has landed: a run of pops across all the habit's balls, each one climbing
+    const h = habitById(id), level = r.level === null ? 0 : progCache.get(id)?.level;
     setTimeout(() => {
-      const mine = balls.filter((b) => b.h === id && !b.dying).sort((a, b) => a.x - b.x);
-      const every = Math.max(1, Math.ceil(mine.length / 12));
-      const run = mine.filter((b, i) => i % every === 0);
-      for (let i = 0; i < 6; i++) { // at least six notes, however few balls there are
-        const b = run[i % (run.length || 1)];
-        setTimeout(() => {
-          sfx.pop(i);
-          knock(0.45 + i * 0.11, 0.35 + i * 0.1);
-          if (!b || calm()) return;
-          b.py += 420 * H;
-          effects.push({ x: b.x, y: b.y, c: b.c, t: 0, r0: b.r });
-        }, i * 95);
+      if (!h) return;
+      sfx.levelUp();
+      haptic(FEEL.levelUp);
+      const name = document.createElement('small');
+      name.textContent = level === undefined ? h.name : `${h.name} · lv ${level + 1}`;
+      banner.replaceChildren('LEVEL UP!', name);
+      banner.style.setProperty('--c', h.color);
+      glow.style.setProperty('--c', h.color);
+      banner.animate([
+        { opacity: 0, scale: 2.4 }, { opacity: 1, scale: 1, offset: 0.12 }, { scale: 1.12, offset: 0.18 },
+        { scale: 1, offset: 0.24 }, { opacity: 1, scale: 1, offset: 0.85 }, { opacity: 0, scale: 0.9 },
+      ], 2100);
+      if (calm()) return;
+      glow.animate([{ opacity: 0 }, { opacity: 0.75 }, { opacity: 0.1 }, { opacity: 0.55 }, { opacity: 0 }], 900);
+      shake(2);
+      wave();
+      setTimeout(() => { wave(); shake(1.4); }, 480);
+      const mine = [h.color, h.color, '#ffd23f', '#ffffff'];
+      const wide = W.desktop ? innerWidth - side.offsetWidth : innerWidth, left = innerWidth - wide;
+      for (let i = 0; i < 180; i++) {
+        const from = i % 3; // one fountain in each corner and one in the middle
+        effects.push({
+          ash: true, life: 1.1 + Math.random() * 0.9, t: -Math.random() * 0.35,
+          x: left + wide * [0.08, 0.5, 0.92][from], y: innerHeight - 10,
+          vx: (Math.random() - 0.5) * 260 + [120, 0, -120][from], vy: -320 - Math.random() * 330,
+          dot: 3 + Math.random() * 4, c: mine[i % mine.length],
+        });
       }
     }, 750);
   }
@@ -2193,17 +2240,14 @@
     }
     tx.setTransform(d, 0, 0, d, 0, 0);
     tx.clearRect(0, 0, w, PH);
-    for (const b of mini) {
-      for (const [col, rr] of [[borderOf(b.c), PR], [b.c, PR * 0.86]]) {
-        tx.fillStyle = col;
-        tx.beginPath(); tx.arc(b.x, b.y, rr, 0, Math.PI * 2); tx.fill();
-      }
-    }
+    tx.imageSmoothingEnabled = false;
+    const cells = Math.round((PR * 2) / PX), size = cells * PX;
+    for (const b of mini) tx.drawImage(sprite(b.c, 0, cells), snap(b.x - size / 2), snap(b.y - size / 2), size, size);
     for (const p of bits) {
       p.t += 1 / 60; p.vy += 0.12; p.x += p.vx; p.y += p.vy;
       tx.globalAlpha = Math.max(0, 1 - p.t);
       tx.fillStyle = p.c;
-      tx.fillRect(p.x - p.s, p.y - p.s, p.s * 2, p.s * 2);
+      block(tx, p.x, p.y, p.s * 2);
     }
     tx.globalAlpha = 1;
     bits = bits.filter((p) => p.t < 1);

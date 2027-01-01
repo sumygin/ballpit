@@ -16,7 +16,7 @@ for (const [file, from, to] of [
 
 rmSync('www', { recursive: true, force: true });
 mkdirSync('www');
-for (const f of ['style.css', 'app.js', 'sync.js', 'friends.js', 'count.js', 'firebase-config.js', 'ballpit_icon.png']) cpSync(f, `www/${f}`);
+for (const f of ['style.css', 'app.js', 'sync.js', 'friends.js', 'count.js', 'firebase-config.js', 'ballpit_icon.png', 'fonts']) cpSync(f, `www/${f}`, { recursive: true });
 
 const google = existsSync('ios/App/App/GoogleService-Info.plist');
 await build({

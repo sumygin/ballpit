@@ -7,7 +7,7 @@ const COPIES = ['www', 'ios/App/App/public'];
 const VENDOR = '  <script src="vendor.js"></script>\n'; // the one line only the app has
 
 for (const dir of COPIES) {
-  for (const f of ['app.js', 'style.css', 'sync.js', 'friends.js', 'count.js', 'firebase-config.js', 'ballpit_icon.png', 'index.html']) {
+  for (const f of ['app.js', 'style.css', 'sync.js', 'friends.js', 'count.js', 'firebase-config.js', 'ballpit_icon.png', 'index.html', 'fonts/PixelifySans.ttf', 'fonts/Digits.ttf']) {
     const copy = `${dir}/${f}`;
     if (!existsSync(copy)) { problems.push(`${copy} is missing`); continue; }
     let there = readFileSync(copy);

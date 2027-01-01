@@ -84,7 +84,7 @@ class BallpitSoundPlugin: CAPPlugin, CAPBridgedPlugin {
 
     // one blip, the same shape as blip() in app.js: a falling tone with a fast attack and fade
     @objc func play(_ call: CAPPluginCall) {
-        let triangle = call.getString("type") == "triangle"
+        let type = call.getString("type")
         let f0 = call.getDouble("f0") ?? 440
         let f1 = call.getDouble("f1") ?? 220
         let dur = call.getDouble("dur") ?? 0.1
@@ -104,7 +104,8 @@ class BallpitSoundPlugin: CAPPlugin, CAPBridgedPlugin {
             let gain = t < attack
                 ? floor * pow(vol / floor, t / attack)
                 : vol * pow(floor / vol, (t - attack) / max(0.001, dur - attack))
-            let wave = triangle ? 2 / Double.pi * asin(sin(phase)) : sin(phase)
+            let wave = type == "square" ? (sin(phase) >= 0 ? 0.6 : -0.6)
+                : type == "triangle" ? 2 / Double.pi * asin(sin(phase)) : sin(phase)
             out[i] = Float(wave * gain)
             phase += 2 * Double.pi * freq / rate
         }
