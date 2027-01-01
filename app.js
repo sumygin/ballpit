@@ -3,37 +3,16 @@
 
   /* ================= palette & helpers ================= */
 
-  // the first seven habits go through the rainbow
-  const RAINBOW = [
-    '#F25F5C', // red
-    '#FF8C42', // orange
-    '#F6BE2C', // yellow
-    '#3BB273', // green
-    '#4D9DE0', // blue
-    '#7768AE', // violet
-    '#E15A97', // pink
+  // thirty habits at most, each with its own shade of the rainbow. Ten hues, three times over (plain,
+  // light, deep), spaced as far apart to the eye as they go while still reading on a dark or light page
+  const LIMIT = 30;
+  const PALETTE = [
+    // red     orange     yellow     green      blue       violet     pink       teal       sky        lime
+    '#D27F80', '#F77100', '#CB9800', '#02B932', '#5F8BFD', '#B569FB', '#FA3EA8', '#00B8A9', '#03B2F2', '#81A65D',
+    '#FFA190', '#FEC899', '#FCCF0B', '#14F483', '#9CBDFF', '#E2C7FE', '#FE98CD', '#19DECA', '#90E2FF', '#A7D01C',
+    '#D10039', '#BA5301', '#805D00', '#00783E', '#3855E2', '#8842C1', '#AB507B', '#0F8985', '#006B99', '#708100',
   ];
-  // after that, softer and deeper shades that don't just go round the rainbow again
-  const EXTRAS = [
-    '#86DDB5', // mint
-    '#F4A9CB', // rose
-    '#9C9A45', // olive
-    '#9E9AAB', // stone
-    '#A8D05A', // lime
-    '#B34A62', // berry
-    '#C56FD0', // orchid
-    '#5F8A52', // moss
-    '#45C4D0', // aqua
-    '#B9A0EA', // lilac
-    '#22807E', // lagoon
-    '#CFAE7E', // sand
-    '#96CDEB', // sky
-    '#A9714B', // clay
-    '#4A62A8', // denim
-    '#647A8E', // slate
-    '#F7A48E', // peach
-    '#8F4670', // plum
-  ];
+  const inPalette = (c) => PALETTE.includes(String(c).toUpperCase());
 
   const VERSION = '1.3.0'; // the one version number; npm run ios copies it to package.json and Xcode
   const KEY = 'ballpit.v1';
@@ -123,29 +102,22 @@
     return Math.sqrt((2 + rm / 256) * dr * dr + 4 * dg * dg + (2 + (255 - rm) / 256) * db * db);
   }
 
-  // next free rainbow colour, then whichever extra is furthest from everything in use.
-  // Once those run out, generate shades of any hue.
+  // the first shade nobody has. Past the limit (two devices adding at once) the one furthest from the rest
   function pickColor(habits = state.habits) {
     const used = habits.map((h) => String(h.color).toUpperCase());
-    const gap = (c) => Math.min(Infinity, ...used.map((u) => colorDist(c, u)));
-    const free = RAINBOW.find((c) => gap(c) > 60);
+    const free = PALETTE.find((c) => !used.includes(c));
     if (free) return free;
-    const furthest = (pool) => pool.reduce((a, c) => (gap(c) > gap(a) ? c : a));
-    const extra = furthest(EXTRAS);
-    if (gap(extra) > 50) return extra;
-    const pool = [];
-    for (let hue = 0; hue < 360; hue += 4) {
-      for (const [sat, light] of [[66, 72], [45, 62], [62, 48], [25, 55]]) pool.push(hslToHex(hue, sat, light));
-    }
-    return furthest(pool);
+    const gap = (c) => Math.min(...used.map((u) => colorDist(c, u)));
+    return PALETTE.reduce((a, c) => (gap(c) > gap(a) ? c : a));
   }
 
   // one-time: give habits from before the current palette new colours, in the order they were added.
   // The choice is kept in `recolor` too, which merging treats as final, so an old copy can't undo it.
   function recolorOld() {
-    const done = state.habits.filter((h) => h.recolor);
+    const done = state.habits.filter((h) => inPalette(h.recolor));
     for (const h of state.habits) {
-      if (h.recolor) continue;
+      if (inPalette(h.recolor)) continue;
+      h.before = h.before || h.color; // kept, so the old colours can come back
       h.color = h.recolor = pickColor(done);
       done.push(h);
     }
@@ -184,21 +156,26 @@
   let dpr = 1;
   const W = { L: 0, R: 0, top: 0, floor: 0, corner: 0, desktop: true }; // corner: how round the bottom of the pit is
 
+  // the page's size. Not innerWidth and innerHeight: on an iPhone those shrink when the page is zoomed in,
+  // which cut the pit off part way
+  const vw = () => canvas.clientWidth || window.innerWidth;
+  const vh = () => canvas.clientHeight || window.innerHeight;
+
   function layout() {
     dpr = Math.min(window.devicePixelRatio || 1, 3);
-    const cw = Math.round(innerWidth * dpr), ch = Math.round(innerHeight * dpr);
+    const cw = Math.round(vw() * dpr), ch = Math.round(vh() * dpr);
     if (canvas.width !== cw) canvas.width = cw; // setting a size clears the canvas, so only when it changed
     if (canvas.height !== ch) canvas.height = ch;
-    W.desktop = innerWidth >= 720;
+    W.desktop = vw() >= 720;
     W.L = W.desktop ? side.getBoundingClientRect().right : 0;
-    W.R = innerWidth;
+    W.R = vw();
     // a screen with a home indicator has round corners: the pit goes right to the bottom edge and follows them
     const homeBar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-bottom')) || 0;
     const notch = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-top')) || 0;
     // corner radius in points, told apart by how much room the screen keeps at the top
     const round = notch >= 62 ? 62 : notch >= 55 ? 55 : notch >= 50 ? 44 : notch >= 47 ? 47 : 40;
     W.corner = !W.desktop && homeBar ? round : 0;
-    W.floor = innerHeight;
+    W.floor = vh();
     // on phones the pit is the space under the list, with a lid so balls never go behind it
     W.top = W.desktop ? 0 : Math.min(side.getBoundingClientRect().bottom, W.floor - 60);
     layoutZones();
@@ -371,6 +348,8 @@
       if (!AC) return null;
       dropIfSlept();
       if (!ac) {
+        // iPhone Safari otherwise plays nothing while the ringer switch is on silent. The app doesn't either
+        if (navigator.audioSession) navigator.audioSession.type = 'playback';
         ac = new AC();
         early = navigator.userActivation?.hasBeenActive === false;
       }
@@ -627,7 +606,7 @@
   function roundCorner(b) {
     const cy = W.floor - W.corner;
     if (b.y <= cy) return;
-    const cx = b.x < W.corner ? W.corner : b.x > innerWidth - W.corner ? innerWidth - W.corner : null;
+    const cx = b.x < W.corner ? W.corner : b.x > vw() - W.corner ? vw() - W.corner : null;
     if (cx === null) return;
     const dx = b.x - cx, dy = b.y - cy, d = Math.hypot(dx, dy), lim = W.corner - b.r;
     if (d <= lim || d < 0.01) return;
@@ -993,11 +972,11 @@
 
   function draw() {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, innerWidth, innerHeight);
+    ctx.clearRect(0, 0, vw(), vh());
     ctx.save();
-    if (!W.desktop) { ctx.beginPath(); ctx.rect(0, W.top, innerWidth, innerHeight - W.top); ctx.clip(); }
+    if (!W.desktop) { ctx.beginPath(); ctx.rect(0, W.top, vw(), vh() - W.top); ctx.clip(); }
     drawZones();
-    const seen = (b, r) => b.y > W.top - r * 3 && b.y < innerHeight + r * 3;
+    const seen = (b, r) => b.y > W.top - r * 3 && b.y < vh() + r * 3;
 
     const pixel = Looks.pixel();
     for (const e of effects) {
@@ -1336,6 +1315,9 @@
       r.el.classList.add('out');
       setTimeout(() => r.el.remove(), 400);
     }
+    const add = $('#addBtn'), full = state.habits.length >= LIMIT;
+    add.disabled = full;
+    add.textContent = full ? `${LIMIT} habits is the limit` : '+ new habit';
     drawBar();
     drawIdeas();
   }
@@ -1506,12 +1488,12 @@
       wave();
       setTimeout(() => { wave(); shake(1.4); }, 480);
       const mine = [h.color, h.color, '#ffd23f', '#ffffff'];
-      const wide = W.desktop ? innerWidth - side.offsetWidth : innerWidth, left = innerWidth - wide;
+      const wide = W.desktop ? vw() - side.offsetWidth : vw(), left = vw() - wide;
       for (let i = 0; i < 180; i++) {
         const from = i % 3; // one fountain in each corner and one in the middle
         effects.push({
           ash: true, life: 1.1 + Math.random() * 0.9, t: -Math.random() * 0.35,
-          x: left + wide * [0.08, 0.5, 0.92][from], y: innerHeight - 10,
+          x: left + wide * [0.08, 0.5, 0.92][from], y: vh() - 10,
           vx: (Math.random() - 0.5) * 260 + [120, 0, -120][from], vy: -320 - Math.random() * 330,
           dot: 3 + Math.random() * 4, c: mine[i % mine.length],
         });
@@ -1577,6 +1559,7 @@
   }
 
   function addHabit(name, type, per = 7) {
+    if (state.habits.length >= LIMIT) return;
     const t = dayKey();
     const h = {
       id: uid(), name, type, color: pickColor(), created: t,
@@ -1616,6 +1599,7 @@
     if (Array.isArray(obj.balls)) state.balls = obj.balls; // cloud copies have none: keep this device's
     state.deleted = obj.deleted || {};
     state.ghosts = obj.ghosts || {};
+    recolorOld();
     state.updatedAt = obj.updatedAt || Date.now();
     const refill = dropping() || !balls.some((b) => !b.o); // nothing on screen yet, or still falling in
     balls = [];
@@ -1942,7 +1926,7 @@
     const settled = [a.settled, b.settled].filter(Boolean).sort().pop() || null;
     const newer = (key) => (((a.edits || {})[`meta:${key}`] || 0) >= ((b.edits || {})[`meta:${key}`] || 0) ? a : b);
     const typed = newer('type'); // unswitched: this device's copy
-    const recolor = b.recolor || a.recolor; // the cloud's (b) wins, so devices agree
+    const recolor = [b.recolor, a.recolor].find(inPalette) || b.recolor || a.recolor; // the cloud's (b) wins, so devices agree
     return {
       ...b, ...a,
       type: typed.type,
@@ -2081,6 +2065,10 @@
   function saveSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(save, 2500); }
 
   addEventListener('resize', layout);
+  // no zooming the page: once in, the list and the pit take every pinch, so there was no way back out
+  document.addEventListener('gesturestart', (e) => e.preventDefault());
+  // iPhone Safari can leave the page pushed aside after the keyboard closes
+  document.addEventListener('focusout', () => setTimeout(() => { if (!document.activeElement?.matches('input, select, textarea')) scrollTo(0, 0); }, 100));
   new ResizeObserver(layout).observe(side); // the list or the add form grew or shrank
   // a mouse pushes balls just by hovering; a finger only while it is down, and only if it started in the pit
   let finger = null, drag = null;
