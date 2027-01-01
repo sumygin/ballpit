@@ -337,7 +337,7 @@
           // a tap as a push takes hold. It must let the ball right go before it can tap again
           if (!b.pushed && d < b.r + 48) {
             b.pushed = true;
-            if (stepNo - (b.tapped || -999) > 190) { b.tapped = stepNo; sfx.touch(b.r); } // 190 steps is 0.4 s
+            if (stepNo - (b.tapped || -999) > 190) { b.tapped = stepNo; sfx.touch(b.r); haptic(FEEL.push, 50); } // 190 steps is 0.4 s
           }
         } else if (b.pushed && d >= lim) b.pushed = false;
       }
@@ -424,25 +424,24 @@
         const now = a.currentTime;
         if (now - lastTouch < 0.07) return; // sweeping across the pit patters rather than buzzes
         lastTouch = now;
-        const f = clamp(30000 / r, 600, 1500) * (0.95 + Math.random() * 0.1);
-        blip(a, 'sine', f, f * 0.72, 0.05, 0.16);
+        const f = clamp(14000 / r, 280, 650) * (0.95 + Math.random() * 0.1);
+        blip(a, 'sine', f, f * 0.72, 0.05, 0.06);
       },
-      // three rising notes for a level up
-      fanfare() {
-        [523, 659, 784].forEach((f, i) => setTimeout(() => {
-          const a = ready();
-          if (a) blip(a, 'triangle', f, f * 0.995, i === 2 ? 0.45 : 0.2, 0.2);
-        }, 250 + i * 110));
+      // a ticked habit's ball hitting the pit
+      thump() {
+        const a = ready();
+        if (!a) return;
+        blip(a, 'sine', 190, 55, 0.26, 0.55);
+        blip(a, 'triangle', 620, 240, 0.09, 0.16);
       },
-      // a low thud and a little crackle for a ball burning up
+      // a quiet crumble for a ball taken back
       burn() {
         const a = ready();
         if (!a) return;
-        blip(a, 'sine', 150, 42, 0.3, 0.5);
-        for (let i = 0; i < 7; i++) setTimeout(() => {
-          const f = 1500 + Math.random() * 1800;
-          blip(ready() || a, 'triangle', f, f * 0.4, 0.02, 0.07);
-        }, 40 + Math.random() * 320);
+        for (let i = 0; i < 4; i++) setTimeout(() => {
+          const f = 900 + Math.random() * 900;
+          blip(ready() || a, 'triangle', f, f * 0.4, 0.02, 0.05);
+        }, Math.random() * 180);
       },
       click() {
         const a = ready();
@@ -455,11 +454,35 @@
         const now = a.currentTime;
         if (now - lastTick < 0.03) return;
         lastTick = now;
-        const f = (560 * R) / r * (0.88 + Math.random() * 0.24);
-        blip(a, 'sine', f, f * 0.55, 0.06, Math.min(0.16, 0.025 + speed / 7000));
+        const f = Math.min(800, (400 * R) / r) * (0.88 + Math.random() * 0.24);
+        blip(a, 'sine', f, f * 0.55, 0.06, Math.min(0.09, 0.015 + speed / 12000));
       },
     };
   })();
+
+  // what the phone does in the hand, in the iPhone app only. Each event is [seconds, strength, sharpness]
+  // for a knock, plus a length in seconds for a rumble. Low sharpness is a thump, high is a click
+  const FEEL = {
+    done: [[0, 0.5, 0.2, 0.07], [0.08, 1, 0.5], [0.17, 0.6, 0.9]],               // winds up, snaps home, sparkles
+    land: [[0, 1, 0.15], [0, 0.85, 0.1, 0.15], [0.13, 0.65, 0.65], [0.23, 0.35, 0.9]], // the ball arriving: the big one
+    finish: [[0, 0.6, 0.5], [0.09, 0.75, 0.6], [0.18, 0.9, 0.7], [0.3, 1, 0.3], [0.3, 0.6, 0.2, 0.25]],
+    burn: [[0, 0.4, 0.2], [0.07, 0.25, 0.35], [0.14, 0.15, 0.5]],                // losing one is only a small crumble
+    grab: [[0, 0.75, 0.5]],
+    push: [[0, 0.55, 0.4]],
+    throw: [[0, 0.35, 0.2, 0.06], [0.06, 0.6, 0.7]],
+    button: [[0, 0.5, 0.75]],
+    step: [[0, 0.45, 0.4], [0.05, 0.65, 0.65]],
+  };
+  // gap: no sooner than this (ms) after the last one, so a full pit patters and never becomes one long buzz
+  let knocked = 0;
+  function haptic(events, gap = 0) {
+    const app = window.Capacitor?.Plugins?.BallpitSound;
+    const now = performance.now();
+    if (!app?.buzz || now - knocked < gap) return;
+    knocked = now;
+    app.buzz({ events }).catch(() => {});
+  }
+  const knock = (strength, sharpness, gap) => haptic([[0, strength, sharpness]], gap);
 
   // balls are sorted into square cells as wide as the biggest ball, so only neighbouring cells can touch
   let heads = new Int32Array(0), nexts = new Int32Array(0);
@@ -500,7 +523,11 @@
       const d = Math.sqrt(d2);
       // how fast the two are closing on each other (px/s; one substep is 1/480 s)
       // only a ball that was in the air makes a sound: balls resting on each other jitter against their neighbours all the time
-      if (stepNo - b.met > AIRBORNE || stepNo - o.met > AIRBORNE) sfx.tick((((b.x - b.px) - (o.x - o.px)) * dx + ((b.y - b.py) - (o.y - o.py)) * dy) / d * 480, rr / 2);
+      if (stepNo - b.met > AIRBORNE || stepNo - o.met > AIRBORNE) {
+        const speed = (((b.x - b.px) - (o.x - o.px)) * dx + ((b.y - b.py) - (o.y - o.py)) * dy) / d * 480;
+        sfx.tick(speed, rr / 2);
+        if (speed > 220) knock(clamp(speed / 1200, 0.35, 0.8), 0.55, 70);
+      }
       b.met = o.met = stepNo;
       const ov = ((rr - d) / d) * 0.8;
       const mb = b.r * b.r, mo = o.r * o.r, tot = mb + mo;
@@ -522,6 +549,7 @@
       if (b.y > W.floor - r) {
         b.met = stepNo;
         if (b.fresh) land(b);
+        else if (vy * 480 > 500) knock(clamp((vy * 480) / 2200, 0.3, 0.7), 0.2, 90);
         b.y = W.floor - r;
         b.py = b.y + vy * REST;
         b.px = b.x - vx * FRICTION;
@@ -551,20 +579,24 @@
 
   function land(b) {
     b.fresh = false;
+    knock(0.7, 0.25, 60);
     if (b.boost) burst(b);
-    if (b.slam) { b.slam = false; slam(b); }
+    if (b.won) { b.won = false; arrive(b); }
     if (b.sp > 160) impacts.push({ x: b.x, y: b.y, sp: b.sp, src: b });
   }
 
-  // the ball that levels a habit up lands hard: the screen shakes, the pit jumps, the phone thuds
-  function slam(b) {
+  // a ticked habit's ball arrives: sparks in its colour, the pit jumps, the screen gives
+  function arrive(b) {
+    sfx.thump();
+    haptic(FEEL.land);
+    impacts.push({ x: b.x, y: b.y, sp: 1100, src: b });
+    if (calm()) return;
+    burst(b);
     shake();
-    impacts.push({ x: b.x, y: b.y, sp: 1600, src: b });
-    window.Capacitor?.Plugins?.BallpitSound?.thud?.()?.catch(() => {});
   }
   function shake() {
     if (calm()) return;
-    const at = ['0 0', '-9px 5px', '8px -4px', '-5px 3px', '3px -2px', '0 0'];
+    const at = ['0 0', '-7px 4px', '6px -3px', '-3px 2px', '0 0'];
     for (const el of [canvas, side]) el.animate(at.map((translate) => ({ translate })), { duration: 340 });
   }
 
@@ -662,10 +694,9 @@
     }
     const z = zones.get('') || W;
     x = clamp(x, z.L + r, z.R - r);
-    const big = q.first || q.slam; // dropped in from the top, oversized
-    if (big) { x = (z.L + z.R) / 2; y = W.top + r * (W.desktop ? -3 : 2.5); vx = 0; vy = 0; }
+    if (q.first) { x = (z.L + z.R) / 2; y = W.top + r * (W.desktop ? -3 : 2.5); vx = 0; vy = 0; }
     const b = makeBall(q.h, q.d, q.s, x, y, vx, vy);
-    if (big && !calm()) { b.boost = 1.4; b.slam = !!q.slam; }
+    b.won = !!q.won;
     balls.push(b);
     effects.push({ x, y, c: b.c, t: 0, r0: r });
     if (row) {
@@ -693,8 +724,9 @@
     const b = balls.find((x) => x.h === h && x.d === d && !x.dying);
     removeBall(h, d);
     sfx.burn();
+    haptic(FEEL.burn);
     if (calm()) return; // no flying bits or flashing for those who ask for less motion
-    flash.animate([{ opacity: 0 }, { opacity: 1, offset: 0.2 }, { opacity: 0 }], { duration: 550, easing: 'ease-out' });
+    flash.animate([{ opacity: 0 }, { opacity: 0.4, offset: 0.25 }, { opacity: 0 }], { duration: 400, easing: 'ease-out' });
     if (!b) return;
     balls.splice(balls.indexOf(b), 1); // the ash takes its place
     if (held === b) held = null;
@@ -706,7 +738,7 @@
         vx: (Math.random() - 0.5) * 30, vy: -35 - Math.random() * 55, r0: b.r * (0.18 + Math.random() * 0.2),
       });
     }
-    for (let i = 0; i < 90; i++) {
+    for (let i = 0; i < 50; i++) {
       const a = Math.random() * Math.PI * 2, far = Math.sqrt(Math.random()) * b.r;
       effects.push({
         ash: true, life: 0.7 + Math.random() * 0.8, t: -Math.random() * 0.12,
@@ -1313,6 +1345,7 @@
     }
     show(to);
     sfx.click();
+    haptic(FEEL.step, 60);
     if (!calm()) spanBtns[SPANS.indexOf(span)].animate([{ translate: `${n * 10}px 0`, opacity: 0 }, { translate: '0 0', opacity: 1 }], 260);
   }
 
@@ -1357,14 +1390,26 @@
   }
 
   function levelUp(r, id) {
-    const coming = queue.find((q) => q.h === id);
-    if (coming) coming.slam = true; else shake();
-    sfx.fanfare();
     r.el.classList.remove('lvlup');
     void r.el.offsetWidth;
     r.el.classList.add('lvlup');
     setTimeout(() => r.el.classList.remove('lvlup'), 1000);
-    if (!coming) wave(); // otherwise its landing throws the pit about
+    // after the new ball has landed: a run of pops across all the habit's balls, each one climbing
+    setTimeout(() => {
+      const mine = balls.filter((b) => b.h === id && !b.dying).sort((a, b) => a.x - b.x);
+      const every = Math.max(1, Math.ceil(mine.length / 12));
+      const run = mine.filter((b, i) => i % every === 0);
+      for (let i = 0; i < 6; i++) { // at least six notes, however few balls there are
+        const b = run[i % (run.length || 1)];
+        setTimeout(() => {
+          sfx.pop(i);
+          knock(0.45 + i * 0.11, 0.35 + i * 0.1);
+          if (!b || calm()) return;
+          b.py += 420 * H;
+          effects.push({ x: b.x, y: b.y, c: b.c, t: 0, r0: b.r });
+        }, i * 95);
+      }
+    }, 750);
   }
 
   // clicking a habit in the list edits the day the list is showing
@@ -1385,7 +1430,13 @@
     show(t);
     if (h.type === 'keep') {
       if (h.done[t]) { delete h.done[t]; burn(h.id, t); }
-      else { h.done[t] = true; enqueue(h.id, t, 120); cheer(t); }
+      else {
+        h.done[t] = true;
+        enqueue(h.id, t, 120);
+        const coming = queue.find((q) => q.h === h.id && q.d === t);
+        if (coming) coming.won = true;
+        cheer(t);
+      }
       mark(h, 'done', t);
     } else {
       if (h.slips[t]) delete h.slips[t];
@@ -1408,10 +1459,12 @@
     const keep = state.habits.filter((h) => typeOn(h, t) === 'keep');
     const ticked = keep.filter((h) => h.done[t]).length;
     sfx.pop(ticked - 1);
+    haptic(FEEL.done);
     if (keep.length < 2 || ticked < keep.length || cheered === t) return;
     cheered = t;
     setTimeout(() => {
       if (!calm()) wave();
+      haptic(FEEL.finish);
       [2, 4, 6].forEach((step, i) => setTimeout(() => sfx.pop(step), i * 90));
     }, 700); // after the last ball has dropped in
   }
@@ -1935,12 +1988,13 @@
     drag = { x: e.clientX, y: e.clientY, t0: e.timeStamp };
     point(e);
     held = [...balls].reverse().find((b) => !b.dying && Math.hypot(b.x - e.clientX, b.y - e.clientY) < Math.max(b.r, 18)) || null;
+    if (held) haptic(FEEL.grab);
   });
   for (const ev of ['pointerup', 'pointercancel']) {
     addEventListener(ev, (e) => { 
       if (e.pointerId !== finger) return;
       finger = null; pointer.on = e.pointerType === 'mouse';
-      if (held) { held = null; return; } // a throw is not a flick to another period
+      if (held) { held = null; haptic(FEEL.throw); return; } // a throw is not a flick to another period
       // a quick sideways flick goes back or forward a period; a slower drag only pushes the balls around
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
       if (e.type === 'pointerup' && e.timeStamp - drag.t0 < 350 && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.6) {
@@ -1963,6 +2017,12 @@
   setInterval(save, 5000);
   setInterval(checkDay, 30000);
 
+
+  // a light knock for any button. Ticking a habit has its own, stronger one
+  addEventListener('click', (e) => {
+    const b = e.target.closest?.('button, input[type=checkbox], .lvline');
+    if (b && !b.matches('.name, .lvline, #cal .c, .try button')) haptic(FEEL.button, 60);
+  }, true);
 
   /* ---------- sound & reminder ---------- */
 
@@ -2065,6 +2125,7 @@
       if (e.type !== 'pointerup' || Math.abs(dx) < 50 || (n > 0 && !viewDay)) return slide([{ translate: `${from}px 0` }, { translate: '0 0' }], 280);
       goDay(n);
       sfx.click();
+      haptic(FEEL.step, 60);
       slide([{ translate: `${n * 56}px 0`, opacity: 0 }, { translate: '0 0', opacity: 1 }], 340);
     });
   }
@@ -2085,25 +2146,125 @@
   tools.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && b !== soundBtn && b.id !== 'themeBtn') closeOverlay(settings); });
   addEventListener('keydown', (e) => { if (e.key === 'Escape') closeOverlay(settings); });
 
-  const tour = $('#tour'), track = tour.querySelector('.tourtrack'), dots = [...tour.querySelectorAll('.dots i')], next = $('#tourNext');
-  let page = 0, turn = null;
+  // three things to try on two pretend habits, in a little pit of its own. Nothing here is saved
+  const tour = $('#tour'), tc = $('#tourPit'), tx = tc.getContext('2d'), next = $('#tourNext');
+  const dots = [...tour.querySelectorAll('.dots i')], tries = [...tour.querySelectorAll('.try button')];
+  const LESSONS = [
+    ['Tap a habit', 'Finish one and its ball drops into your pit.'],
+    ['Throw it', 'Grab a ball and fling it about.'],
+    ['Change your mind', 'Tap the same habit again and its ball burns away.'],
+    ['That is ballpit', 'Swipe the list to change day. The gear at the top right holds everything else.'],
+  ];
+  const PR = 24, PH = 180;
+  let page = 0, mini = [], bits = [], hand = null, running = 0;
   function showPage(i) {
-    page = clamp(i, 0, dots.length - 1);
-    track.style.transform = `translateX(${-100 * page}%)`;
+    page = clamp(i, 0, LESSONS.length - 1);
+    $('#tourTitle').textContent = LESSONS[page][0];
+    $('#tourText').textContent = LESSONS[page][1];
     dots.forEach((d, j) => d.classList.toggle('on', j === page));
-    next.textContent = page === dots.length - 1 ? 'start' : 'next';
+    next.textContent = page === LESSONS.length - 1 ? 'start' : 'next';
   }
-  const openTour = () => { showPage(0); openOverlay(tour); };
+  const learnt = (p) => { if (page === p) setTimeout(() => { if (page === p) showPage(p + 1); }, 1300); };
+  function tourFrame() {
+    running = 0;
+    if (tour.hidden) return;
+    const w = tc.clientWidth, d = Math.min(devicePixelRatio || 1, 3);
+    if (tc.width !== Math.round(w * d)) { tc.width = Math.round(w * d); tc.height = PH * d; }
+    for (let step = 0; step < 4; step++) {
+      for (const b of mini) {
+        if (b === hand) continue;
+        b.vy += 0.11; b.x += b.vx / 4; b.y += b.vy / 4;
+        if (b.x < PR || b.x > w - PR) { b.x = clamp(b.x, PR, w - PR); b.vx *= -0.6; }
+        if (b.y > PH - PR) { b.y = PH - PR; b.vy *= -0.4; b.vx *= 0.99; }
+        if (b.y < PR && b.vy < 0) { b.y = PR; b.vy *= -0.4; }
+      }
+      for (let i = 0; i < mini.length; i++) {
+        for (let j = i + 1; j < mini.length; j++) {
+          const a = mini[i], b = mini[j], dx = b.x - a.x, dy = b.y - a.y, far = Math.hypot(dx, dy) || 1;
+          if (far >= PR * 2) continue;
+          const nx = dx / far, ny = dy / far, push = (PR * 2 - far) / 2, closing = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
+          a.x -= nx * push; a.y -= ny * push; b.x += nx * push; b.y += ny * push;
+          if (closing <= 0) continue;
+          const k = closing * 0.7;
+          a.vx -= nx * k; a.vy -= ny * k; b.vx += nx * k; b.vy += ny * k;
+          if (closing > 3) knock(clamp(closing / 14, 0.3, 0.7), 0.55, 70);
+        }
+      }
+    }
+    tx.setTransform(d, 0, 0, d, 0, 0);
+    tx.clearRect(0, 0, w, PH);
+    for (const b of mini) {
+      for (const [col, rr] of [[borderOf(b.c), PR], [b.c, PR * 0.86]]) {
+        tx.fillStyle = col;
+        tx.beginPath(); tx.arc(b.x, b.y, rr, 0, Math.PI * 2); tx.fill();
+      }
+    }
+    for (const p of bits) {
+      p.t += 1 / 60; p.vy += 0.12; p.x += p.vx; p.y += p.vy;
+      tx.globalAlpha = Math.max(0, 1 - p.t);
+      tx.fillStyle = p.c;
+      tx.fillRect(p.x - p.s, p.y - p.s, p.s * 2, p.s * 2);
+    }
+    tx.globalAlpha = 1;
+    bits = bits.filter((p) => p.t < 1);
+    running = requestAnimationFrame(tourFrame);
+  }
+  tries.forEach((btn, i) => btn.addEventListener('click', () => {
+    const on = !btn.classList.contains('on'), w = tc.clientWidth;
+    btn.classList.toggle('on', on);
+    if (on) {
+      mini.push({ i, c: btn.dataset.c, x: w * (i ? 0.62 : 0.38), y: -PR, vx: i ? -0.6 : 0.6, vy: 2 });
+      sfx.pop(mini.length - 1);
+      haptic(FEEL.done);
+      setTimeout(() => { sfx.thump(); haptic(FEEL.land); }, 420);
+      learnt(0);
+    } else {
+      const b = mini.find((x) => x.i === i);
+      mini = mini.filter((x) => x !== b);
+      if (b) for (let n = 0; n < 40; n++) {
+        const a = Math.random() * Math.PI * 2, far = Math.sqrt(Math.random()) * PR;
+        bits.push({ x: b.x + Math.cos(a) * far, y: b.y + Math.sin(a) * far, vx: Math.cos(a) * 1.4, vy: Math.sin(a) * 1.4 - 2, s: 1 + Math.random() * 2, t: 0, c: ['#FF6B5E', '#E5484D', '#B3261E', '#6B6662'][n % 4] });
+      }
+      sfx.burn();
+      haptic(FEEL.burn);
+      learnt(2);
+    }
+  }));
+  const spot = (e) => { const r = tc.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  tc.addEventListener('pointerdown', (e) => {
+    const [x, y] = spot(e);
+    hand = mini.find((b) => Math.hypot(b.x - x, b.y - y) < PR + 10) || null;
+    if (!hand) return;
+    tc.setPointerCapture(e.pointerId);
+    hand.vx = hand.vy = 0;
+    haptic(FEEL.grab);
+  });
+  tc.addEventListener('pointermove', (e) => {
+    if (!hand) return;
+    const [x, y] = spot(e);
+    hand.vx = clamp(x - hand.x, -14, 14); hand.vy = clamp(y - hand.y, -14, 14);
+    hand.x = x; hand.y = y;
+  });
+  for (const ev of ['pointerup', 'pointercancel']) {
+    tc.addEventListener(ev, () => {
+      if (!hand) return;
+      hand = null;
+      haptic(FEEL.throw);
+      learnt(1);
+    });
+  }
+  const openTour = () => {
+    mini = []; bits = []; hand = null;
+    for (const b of tries) b.classList.remove('on');
+    showPage(0);
+    openOverlay(tour);
+    if (!running) running = requestAnimationFrame(() => requestAnimationFrame(tourFrame));
+  };
   next.addEventListener('click', () => {
     sfx.click();
-    if (page < dots.length - 1) return showPage(page + 1);
+    if (page < LESSONS.length - 1) return showPage(page + 1);
     closeOverlay(tour);
     try { localStorage.setItem('ballpit.tour', '1'); } catch (e) { /* ignore */ }
-  });
-  tour.querySelector('.tourview').addEventListener('pointerdown', (e) => { turn = e.clientX; });
-  tour.addEventListener('pointerup', (e) => {
-    if (turn !== null && Math.abs(e.clientX - turn) > 40) showPage(page + (e.clientX < turn ? 1 : -1));
-    turn = null;
   });
   $('#helpBtn').addEventListener('click', openTour);
 

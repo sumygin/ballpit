@@ -118,30 +118,13 @@
 
   <div id="tour" class="overlay" hidden>
     <div class="card" role="dialog" aria-label="How ballpit works">
-      <div class="tourview">
-        <div class="tourtrack">
-          <section>
-            <div class="art a-tap" aria-hidden="true"><b>Read</b><i class="ball"></i><i class="finger"></i></div>
-            <h2>Tap a habit</h2>
-            <p>Each one you finish drops a ball into your pit.</p>
-          </section>
-          <section>
-            <div class="art a-day" aria-hidden="true"><div class="rows"><s></s><s></s><s></s></div><i class="finger"></i></div>
-            <h2>Swipe the list</h2>
-            <p>Left and right to move between days. Tap the date to return to today.</p>
-          </section>
-          <section>
-            <div class="art a-pit" aria-hidden="true"><i class="ball"></i><i class="ball"></i><i class="ball"></i><i class="ball"></i><i class="ball"></i><i class="ball"></i><i class="ball"></i><i class="finger"></i></div>
-            <h2>Play with the pit</h2>
-            <p>Pick year, month, week or day, then flick left or right to go back and forth.</p>
-          </section>
-          <section>
-            <div class="art a-set" aria-hidden="true"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></div>
-            <h2>Everything else</h2>
-            <p>The icon at the top right holds your account, friends, sound and reminder.</p>
-          </section>
-        </div>
+      <h2 id="tourTitle"></h2>
+      <p id="tourText" role="status"></p>
+      <div class="try">
+        <button type="button" data-c="#4D9DE0" style="--c: #4D9DE0">Read</button>
+        <button type="button" data-c="#3BB273" style="--c: #3BB273">Walk</button>
       </div>
+      <canvas id="tourPit" aria-label="Practice pit"></canvas>
       <div class="tourfoot">
         <div class="dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
         <button id="tourNext" type="button">next</button>

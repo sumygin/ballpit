@@ -1,6 +1,7 @@
 import SwiftUI
 import Capacitor
 import AVFoundation
+import CoreHaptics
 
 public struct CapacitorView: UIViewControllerRepresentable {
     public func makeUIViewController(context: Context) -> CAPBridgeViewController {
@@ -23,7 +24,7 @@ class BallpitSoundPlugin: CAPPlugin, CAPBridgedPlugin {
     let jsName = "BallpitSound"
     let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "play", returnType: CAPPluginReturnPromise)!,
-        CAPPluginMethod(name: "thud", returnType: CAPPluginReturnPromise)!,
+        CAPPluginMethod(name: "buzz", returnType: CAPPluginReturnPromise)!,
     ]
 
     private let engine = AVAudioEngine()
@@ -47,11 +48,37 @@ class BallpitSoundPlugin: CAPPlugin, CAPBridgedPlugin {
         try engine.start()
     }
 
-    // a heavy tap from the phone, for a level up
-    @objc func thud(_ call: CAPPluginCall) {
+    private var haptics: CHHapticEngine?
+
+    // a haptic pattern. Each event is [seconds from now, strength, sharpness] for a knock,
+    // with a fourth number, how long in seconds, for a rumble. app.js decides what to play.
+    @objc func buzz(_ call: CAPPluginCall) {
+        let events: [CHHapticEvent] = (call.getArray("events") ?? []).compactMap { item in
+            let n = (item as? [Any] ?? []).compactMap { ($0 as? NSNumber)?.doubleValue }
+            guard n.count >= 3 else { return nil }
+            let feel = [
+                CHHapticEventParameter(parameterID: .hapticIntensity, value: Float(n[1])),
+                CHHapticEventParameter(parameterID: .hapticSharpness, value: Float(n[2])),
+            ]
+            return n.count > 3
+                ? CHHapticEvent(eventType: .hapticContinuous, parameters: feel, relativeTime: n[0], duration: n[3])
+                : CHHapticEvent(eventType: .hapticTransient, parameters: feel, relativeTime: n[0])
+        }
+        guard CHHapticEngine.capabilitiesForHardware().supportsHaptics else { return call.resolve() }
         DispatchQueue.main.async {
-            UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
-            call.resolve()
+            do {
+                if self.haptics == nil {
+                    let engine = try CHHapticEngine()
+                    engine.playsHapticsOnly = true
+                    self.haptics = engine
+                }
+                try self.haptics?.start() // it stops when the app goes to the background
+                try self.haptics?.makePlayer(with: CHHapticPattern(events: events, parameters: [])).start(atTime: CHHapticTimeImmediate)
+                call.resolve()
+            } catch {
+                self.haptics = nil // a fresh one next time
+                call.reject("no haptics", nil, error)
+            }
         }
     }
 

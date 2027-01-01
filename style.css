@@ -499,7 +499,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--muted-hover
 
 .gridwrap { overflow-x: auto; scrollbar-width: none; }
 .gridwrap::-webkit-scrollbar { display: none; }
-.gridin { display: inline-block; --cell: 13px; --gap: 3px; }
+.gridin { display: inline-block; --cell: 13px; --gap: 3px; padding: 4px; }
 
 #calMonths { position: relative; height: 18px; font-size: 10px; letter-spacing: .04em; color: var(--soft); }
 #calMonths span { position: absolute; top: 0; left: calc(var(--col) * (var(--cell) + var(--gap))); }
@@ -523,7 +523,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--muted-hover
 .c.future, .c.pre { opacity: .35; }
 .c.future { cursor: default; }
 .c.empty { visibility: hidden; }
-.c.today { outline: 1.5px solid var(--ink); outline-offset: 1px; }
+.c.today { box-shadow: inset 0 0 0 2px var(--ink); }
+.c:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--soft); }
 .c:not(:disabled):hover { transform: scale(1.3); }
 
 
@@ -635,12 +636,14 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--muted-hover
 #settings #account { margin: 0; }
 #settings #version { margin: 8px 0 0; text-align: center; }
 
-#tour .card { width: 340px; padding: 14px 0 20px; overflow: hidden; }
-.tourview { overflow: hidden; touch-action: none; }
-.tourtrack { display: flex; transition: transform .5s var(--ease); }
-.tourtrack section { flex: 0 0 100%; padding: 0 22px; text-align: center; }
-.tourtrack h2 { font-size: 26px; font-weight: 650; letter-spacing: -.025em; margin: 22px 0 8px; }
-.tourtrack p { font-size: 15px; line-height: 1.45; color: var(--soft); min-height: 4.4em; text-wrap: balance; }
+#tour .card { width: 340px; padding: 24px 0 20px; overflow: hidden; }
+#tourTitle { font-size: 26px; font-weight: 650; letter-spacing: -.025em; text-align: center; padding: 0 22px; }
+#tourText { font-size: 15px; line-height: 1.45; color: var(--soft); text-align: center; min-height: 4.4em; padding: 8px 26px 0; text-wrap: balance; }
+.try { display: flex; justify-content: center; gap: 28px; margin: 4px 0 10px; }
+.try button { font-size: 28px; font-weight: 650; letter-spacing: -.025em; padding: 2px 6px; color: var(--muted-hover); transition: color .3s ease, transform .15s ease; }
+.try button.on { color: var(--c); }
+.try button:active { transform: scale(.95); }
+#tourPit { display: block; margin: 0 22px; width: calc(100% - 44px); height: 180px; border-radius: 18px; background: var(--chip); touch-action: none; cursor: grab; }
 .tourfoot { display: flex; align-items: center; justify-content: space-between; padding: 12px 22px 0; }
 .dots { display: flex; gap: 6px; }
 .dots i { width: 6px; height: 6px; border-radius: 99px; background: var(--muted); transition: width .35s var(--ease), background .35s var(--ease); }
@@ -653,57 +656,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--muted-hover
 }
 #tourNext:active { transform: scale(.95); }
 
-.art { position: relative; height: 172px; border-radius: 18px; background: var(--chip); overflow: hidden; }
-.art i { position: absolute; display: block; border-radius: 50%; }
-.art .ball { width: 34px; height: 34px; }
-.art .finger { width: 30px; height: 30px; background: color-mix(in srgb, var(--ink) 16%, transparent); box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--ink) 30%, transparent); }
-
-.a-tap b {
-  position: absolute; left: 0; right: 0; top: 30px;
-  font-size: 30px; font-weight: 650; letter-spacing: -.025em;
-  background: linear-gradient(90deg, #4D9DE0 0 50%, var(--muted-hover) 50%) 100% 0 / 200.5% 100%;
-  -webkit-background-clip: text; background-clip: text; color: transparent;
-  animation: artFill 2.8s var(--ease) infinite;
-}
-.a-tap .ball { left: calc(50% - 17px); top: 122px; background: #4D9DE0; animation: artDrop 2.8s infinite; }
-.a-tap .finger { left: calc(50% + 12px); top: 46px; animation: artTap 2.8s var(--ease) infinite; }
-@keyframes artFill { 0%, 18% { background-position: 100% 0; } 44%, 92% { background-position: 0 0; } 100% { background-position: 100% 0; } }
-@keyframes artTap { 0% { opacity: 0; transform: translateY(14px); } 14% { opacity: 1; transform: none; } 20% { transform: scale(.75); } 28% { transform: none; } 45%, 100% { opacity: 0; } }
-@keyframes artDrop {
-  0%, 22% { opacity: 0; transform: translateY(-110px) scale(.3); animation-timing-function: ease-in; }
-  42% { opacity: 1; transform: none; animation-timing-function: ease-out; }
-  52% { transform: translateY(-22px); animation-timing-function: ease-in; }
-  62%, 90% { opacity: 1; transform: none; }
-  100% { opacity: 0; }
-}
-
-.a-day .rows { position: absolute; left: 28px; right: 28px; top: 34px; display: flex; flex-direction: column; gap: 20px; animation: artSlide 3s var(--ease) infinite; }
-.a-day s { height: 20px; border-radius: 99px; background: #F25F5C; }
-.a-day s:nth-child(2) { width: 72%; background: #F6BE2C; }
-.a-day s:nth-child(3) { width: 86%; background: var(--muted); }
-.a-day .finger { left: calc(50% - 15px); bottom: 18px; animation: artSwipe 3s var(--ease) infinite; }
-@keyframes artSwipe { 0%, 12% { transform: translateX(-60px); opacity: 0; } 22% { opacity: 1; } 48% { transform: translateX(60px); opacity: 1; } 60%, 100% { transform: translateX(60px); opacity: 0; } }
-@keyframes artSlide { 0%, 24% { transform: none; opacity: 1; } 46% { transform: translateX(90px); opacity: 0; } 47% { transform: translateX(-90px); opacity: 0; } 72%, 100% { transform: none; opacity: 1; } }
-
-.a-pit .ball { bottom: 10px; }
-.a-pit .ball:nth-child(1) { left: 38px; background: #F25F5C; }
-.a-pit .ball:nth-child(2) { left: 80px; background: #FF8C42; }
-.a-pit .ball:nth-child(3) { left: 122px; background: #F6BE2C; }
-.a-pit .ball:nth-child(4) { left: 164px; background: #3BB273; }
-.a-pit .ball:nth-child(5) { left: 206px; background: #4D9DE0; }
-.a-pit .ball:nth-child(6) { left: 101px; bottom: 46px; background: #7768AE; }
-.a-pit .ball:nth-child(7) { left: 143px; bottom: 46px; background: #E15A97; }
-.a-pit .finger { left: calc(50% - 15px); top: 40px; animation: artCross 4s var(--ease) infinite; }
-@keyframes artCross {
-  0% { transform: translate(-60px, 0); opacity: 0; } 8% { opacity: 1; }
-  45% { transform: translate(60px, 0); opacity: 1; } 60%, 100% { transform: translate(60px, 0); opacity: 0; }
-}
-
-.a-set svg { position: absolute; right: 20px; top: 20px; color: var(--ink); }
-.a-set::before { content: ''; position: absolute; left: 20px; top: 29px; width: 92px; height: 11px; border-radius: 99px; background: var(--muted); }
-.a-set::after { content: ''; position: absolute; left: 20px; right: 20px; top: 76px; height: 11px; border-radius: 99px; background: var(--muted); box-shadow: 0 30px 0 var(--muted), 0 60px 0 var(--muted); opacity: .6; }
-
-@media (prefers-reduced-motion: reduce) { .tourtrack, .art * { transition: none; animation: none !important; } }
 
 /* ---------- small screens: list on top, pit underneath ---------- */
 
