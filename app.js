@@ -270,14 +270,17 @@
   let held = null;            // the ball picked up by a finger or the mouse
 
   // a higher level makes a bigger ball: level 1 and habits without levels are normal size,
-  // each level above adds 12%, up to level 5
-  const levelSize = (b) => 1 + 0.12 * clamp(levelOf(b) - 1, 0, 4);
+  // each level above adds a band round the outside, up to level 4, so the ball grows with it
+  const BAND = 0.3; // how wide a band is, in plain ball radii
+  const bandsOf = (b) => clamp(levelOf(b) - 1, 0, 3);
+  const levelSize = (b) => 1 + BAND * bandsOf(b);
 
   const radius = (b) => {
     let k = b.grow < 1 ? easeOutBack(b.grow) : 1;
     if (b.dying) k *= 1 - easeInCubic(b.die);
     if (b.boost) k *= 1 + b.boost;
-    return Math.max(0.01, R * b.s * levelSize(b) * k);
+    // the random variation in size would blur the levels, so balls with a level don't get it
+    return Math.max(0.01, R * (levelOf(b) ? 1 : b.s) * levelSize(b) * k);
   };
   // sizes only change between frames, so each step uses the size worked out here
   let biggest = 1;
@@ -798,11 +801,12 @@
 
   const ghostEdge = 'rgba(0,0,0,.18)';
 
-  // the border round each ball: its own colour, a bit darker
+  // the border round each ball, then one band per level: its own colour, darker further out
+  const DARK = [0.76, 0.58, 0.43, 0.3];
   const borders = new Map();
-  function borderOf(color) {
-    let c = borders.get(color);
-    if (!c) borders.set(color, (c = `rgb(${hexToRgb(color).map((v) => Math.round(v * 0.78))})`));
+  function borderOf(color, i) {
+    let c = borders.get(color + i);
+    if (!c) borders.set(color + i, (c = `rgb(${hexToRgb(color).map((v) => Math.round(v * DARK[i]))})`));
     return c;
   }
 
@@ -841,11 +845,13 @@
       const r = radius(b);
       if (r < 0.3 || !seen(b, r)) continue;
       ctx.globalAlpha = b.dying ? 1 - b.die * 0.6 : 1;
-      const inner = r * 0.86;
-      ctx.fillStyle = borderOf(b.c);
-      ctx.beginPath();
-      ctx.arc(b.x, b.y, r, 0, Math.PI * 2);
-      ctx.fill();
+      const bands = bandsOf(b), plain = r / levelSize(b);
+      for (let i = bands; i >= 0; i--) { // outermost first, each covering the middle of the last
+        ctx.fillStyle = borderOf(b.c, i);
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, plain * (1 + BAND * i), 0, Math.PI * 2);
+        ctx.fill();
+      }
       if (b.c === GHOST) {
         ctx.strokeStyle = ghostEdge;
         ctx.lineWidth = 1;
@@ -853,7 +859,7 @@
       }
       ctx.fillStyle = b.c;
       ctx.beginPath();
-      ctx.arc(b.x, b.y, inner, 0, Math.PI * 2);
+      ctx.arc(b.x, b.y, plain * 0.86, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
