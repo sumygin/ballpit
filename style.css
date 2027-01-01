@@ -646,7 +646,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--muted-hover
   box-shadow: 0 0 0 2px var(--ink), 0 0 0 200vmax color-mix(in srgb, var(--bg) 76%, transparent);
   transition: left .38s var(--ease), top .38s var(--ease), width .38s var(--ease), height .38s var(--ease);
 }
-#ring.pit { border-radius: 0; }
 #tour { position: fixed; z-index: 9; left: 0; top: 0; width: 280px; max-width: calc(100% - 28px); padding: 18px 20px 14px; transform: none; transition: translate .38s var(--ease); }
 #ring[hidden], #tour[hidden] { display: none; }
 #tourTitle { font-size: 20px; font-weight: 650; letter-spacing: -.025em; }

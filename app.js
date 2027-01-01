@@ -2079,7 +2079,7 @@
     addEventListener(ev, (e) => { 
       if (e.pointerId !== finger) return;
       finger = null; pointer.on = e.pointerType === 'mouse';
-      if (held) { held = null; thrown = true; haptic(FEEL.throw); return; } // a throw is not a flick to another period
+      if (held) { held = null; haptic(FEEL.throw); return; } // a throw is not a flick to another period
       // a quick sideways flick goes back or forward a period; a slower drag only pushes the balls around
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
       if (e.type === 'pointerup' && e.timeStamp - drag.t0 < 350 && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.6) {
@@ -2240,7 +2240,7 @@
   tools.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && b !== soundBtn && b.id !== 'themeBtn') closeOverlay(settings); });
   addEventListener('keydown', (e) => { if (e.key === 'Escape') closeOverlay(settings); });
 
-  // five things to do on the real screen. The rest dims, a ring marks the spot, and each step moves on by itself
+  // four things to do on the real screen. The rest dims, a ring marks the spot, and each step moves on by itself
   // once it is done. What you add and tick here is real
   const tour = $('#tour'), ring = $('#ring'), dots = [...tour.querySelectorAll('.dots i')];
   const keeps = () => state.habits.filter((h) => h.type === 'keep');
@@ -2248,29 +2248,25 @@
   const LESSONS = [
     { title: 'Add a habit', text: () => 'Something you want to do. Tap a suggestion or make your own.', at: () => [$('#ideas'), $('#add')], done: () => keeps().length > 0 },
     { title: 'Tick it off', text: () => 'Tap your habit and its ball drops into the pit.', at: () => [list], done: () => { const n = ticks(); base = Math.min(base, n); return n > base; } },
-    { title: 'Throw it', text: () => 'Grab a ball and fling it about.', at: () => null, done: () => thrown },
     { title: 'Look back', text: () => (phone.matches ? 'Swipe your list to the right to see yesterday.' : 'Press the left arrow to see yesterday.'), at: () => (phone.matches ? [$('#day'), list] : [$('#day')]), done: () => !!viewDay },
     { title: 'Make it yours', text: () => 'Open the gear for themes, sound and more.', at: () => [$('#gear')], done: () => !settings.hidden },
   ];
-  let page = 0, base = 0, thrown = false, frames = 0, wait = 0, toured = null;
+  let page = 0, base = 0, frames = 0, wait = 0, toured = null;
 
-  // the box around the step's elements; no elements means the pit
+  // the box around the step's elements
   function spotOf(els) {
-    if (!els) return { l: W.L, t: W.top, r: vw(), b: vh() };
     const boxes = els.map((el) => el.getBoundingClientRect()).filter((b) => b.width && b.height);
     if (!boxes.length) return null;
     const pad = 10;
-    return { l: Math.min(...boxes.map((b) => b.left)) - pad, t: Math.min(...boxes.map((b) => b.top)) - pad, r: Math.max(...boxes.map((b) => b.right)) + pad, b: Math.max(...boxes.map((b) => b.bottom)) + pad };
+    // the ring stays just inside the sides of the screen
+    return { l: Math.max(4, Math.min(...boxes.map((b) => b.left)) - pad), t: Math.min(...boxes.map((b) => b.top)) - pad, r: Math.min(vw() - 4, Math.max(...boxes.map((b) => b.right)) + pad), b: Math.max(...boxes.map((b) => b.bottom)) + pad };
   }
 
   // beside the spot on a computer, under or over it on a phone, and never off the screen
-  function place(s, pit) {
+  function place(s) {
     const w = tour.offsetWidth, h = tour.offsetHeight, gap = 14;
     let x = (vw() - w) / 2, y;
-    if (pit) {
-      x = W.L + (vw() - W.L - w) / 2;
-      y = W.desktop ? 88 : s.t - h - gap;
-    } else if (W.desktop) {
+    if (W.desktop) {
       x = s.r + gap + w < vw() ? s.r + gap : s.l - gap - w; // the gear sits at the far right
       y = s.t;
     } else {
@@ -2283,7 +2279,6 @@
   function showPage(i) {
     page = i;
     base = ticks();
-    thrown = false;
     wait = 0;
     const l = LESSONS[page];
     $('#tourTitle').textContent = l.title;
@@ -2296,8 +2291,7 @@
     if ($('#tourText').textContent !== text) $('#tourText').textContent = text;
     if (s) {
       Object.assign(ring.style, { left: `${s.l}px`, top: `${s.t}px`, width: `${s.r - s.l}px`, height: `${s.b - s.t}px` });
-      ring.classList.toggle('pit', !els);
-      place(s, !els);
+      place(s);
     }
     if (!wait && l.done()) {
       if (page === LESSONS.length - 1) return endTour();
@@ -2334,21 +2328,9 @@
   $('#tourSkip').addEventListener('click', () => endTour());
   $('#helpBtn').addEventListener('click', openTour);
 
-  // the very first visit starts it by itself, and a reload part way through starts it again.
-  // sync.js offers sign-in once it is over
-  let firstRun = null;
-  try {
-    const seen = localStorage.getItem('ballpit.tour');
-    if (seen === 'going' || (!seen && !localStorage.getItem(AWAY) && !holding())) {
-      firstRun = new Promise((done) => { toured = done; });
-      openTour();
-    }
-  } catch (e) { /* ignore */ }
-
   /* ---------- console helpers: ballpit.export() / .import() / .backfill() ---------- */
 
   window.ballpit = {
-    firstRun,
     // copy this string to move everything to another browser
     export() {
       return JSON.stringify(snapshot());
@@ -2428,5 +2410,13 @@
   R = targetR();
   settle();
   requestAnimationFrame((t) => { last = t; frame(t); });
-  if (phone.matches && !localStorage.getItem('ballpit.tour')) openTour();
+  // the very first visit starts it by itself, and a reload part way through starts it again.
+  // sync.js offers sign-in once it is over
+  try {
+    const seen = localStorage.getItem('ballpit.tour');
+    if (seen === 'going' || (!seen && !localStorage.getItem(AWAY) && !holding())) {
+      window.ballpit.firstRun = new Promise((done) => { toured = done; });
+      openTour();
+    }
+  } catch (e) { /* ignore */ }
 })();
