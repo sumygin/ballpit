@@ -89,6 +89,11 @@ class BallpitSoundPlugin: CAPPlugin, CAPBridgedPlugin {
         let f1 = call.getDouble("f1") ?? 220
         let dur = call.getDouble("dur") ?? 0.1
         let vol = call.getDouble("vol") ?? 0.1
+        // how the theme colours it, as grainy() in app.js
+        let hz = call.getDouble("hz") ?? 0
+        let steps = call.getDouble("steps") ?? 0
+        let grain = call.getDouble("grain") ?? 0
+        let attack = call.getDouble("attack") ?? 0.004
         do { try start() } catch { return call.reject("no audio", nil, error) }
 
         let rate = format.sampleRate
@@ -96,16 +101,22 @@ class BallpitSoundPlugin: CAPPlugin, CAPBridgedPlugin {
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: count),
               let out = buffer.floatChannelData?[0] else { return call.reject("no buffer") }
         buffer.frameLength = count
-        let attack = 0.004, floor = 0.0001
-        var phase = 0.0
+        let floor = 0.0001
+        var phase = 0.0, held = 0.0, slot = -1
         for i in 0..<Int(count) {
             let t = Double(i) / rate
             let freq = f0 * pow(f1 / f0, min(1, t / (dur * 0.8)))
             let gain = t < attack
                 ? floor * pow(vol / floor, t / attack)
                 : vol * pow(floor / vol, (t - attack) / max(0.001, dur - attack))
-            let wave = type == "square" ? (sin(phase) >= 0 ? 0.6 : -0.6)
+            var wave = type == "square" ? (sin(phase) >= 0 ? 0.6 : -0.6)
                 : type == "triangle" ? 2 / Double.pi * asin(sin(phase)) : sin(phase)
+            if grain > 0 { wave += Double.random(in: -1...1) * grain }
+            if hz > 0 && steps > 0 { // hold each value a while, and only allow a few of them
+                let now = Int(t * hz)
+                if now != slot { slot = now; held = (wave * steps).rounded() / steps }
+                wave = held
+            }
             out[i] = Float(wave * gain)
             phase += 2 * Double.pi * freq / rate
         }

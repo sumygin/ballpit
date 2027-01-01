@@ -390,15 +390,65 @@
     };
     for (const ev of ['pointerdown', 'pointerup', 'keydown']) addEventListener(ev, touched, { passive: true });
 
+    // each theme colours the same sounds a little. Notes, timing and loudness stay; only the grain of them
+    // changes. pitch and len multiply, attack is in seconds, hz and steps crush, grain adds hiss,
+    // echo is a faint second print. The classic look has none of it
+    const FLAVOURS = {
+      pixel: { hz: 8000, steps: 6 },
+      sticker: { pitch: 1.05, len: 0.88, attack: 0.002 },
+      gumball: { pitch: 1.09, len: 1.08 },
+      flat: { len: 0.8 },
+      crayon: { grain: 0.22, attack: 0.006 },
+      riso: { echo: 0.3 },
+      clay: { pitch: 0.91, attack: 0.009, len: 1.1 },
+    };
+
     function blip(a, type, f0, f1, dur, vol) {
-      if (a.app) return void a.app.play({ type, f0, f1, dur, vol }).catch(() => {});
+      const k = FLAVOURS[document.documentElement.dataset.style] || {};
+      const pitch = k.pitch || 1;
+      f0 *= pitch; f1 *= pitch; dur *= k.len || 1;
+      voice(a, k, type, f0, f1, dur, vol);
+      if (k.echo) setTimeout(() => { const b = ready(); if (b) voice(b, k, type, f0 * 1.015, f1 * 1.015, dur, vol * k.echo); }, 16);
+    }
+
+    // crushed and grainy sounds can't come from an oscillator, so work them out sample by sample,
+    // the same way CapacitorView.swift does
+    function grainy(a, k, type, f0, f1, dur, vol) {
+      const rate = a.sampleRate, attack = k.attack || 0.004, floor = 0.0001;
+      const buf = a.createBuffer(1, Math.max(1, Math.round(dur * rate)), rate), out = buf.getChannelData(0);
+      let phase = 0, held = 0, slot = -1;
+      for (let i = 0; i < out.length; i++) {
+        const t = i / rate;
+        const freq = f0 * (f1 / f0) ** Math.min(1, t / (dur * 0.8));
+        const gain = t < attack ? floor * (vol / floor) ** (t / attack) : vol * (floor / vol) ** ((t - attack) / Math.max(0.001, dur - attack));
+        let wave = type === 'square' ? (Math.sin(phase) >= 0 ? 0.6 : -0.6)
+          : type === 'triangle' ? (2 / Math.PI) * Math.asin(Math.sin(phase)) : Math.sin(phase);
+        if (k.grain) wave += (Math.random() * 2 - 1) * k.grain;
+        if (k.hz) { // hold each value a while, and only allow a few of them
+          const now = Math.floor(t * k.hz);
+          if (now !== slot) { slot = now; held = Math.round(wave * k.steps) / k.steps; }
+          wave = held;
+        }
+        out[i] = wave * gain;
+        phase += (2 * Math.PI * freq) / rate;
+      }
+      const src = a.createBufferSource();
+      src.buffer = buf;
+      src.connect(a.destination);
+      src.start();
+    }
+
+    function voice(a, k, type, f0, f1, dur, vol) {
+      const attack = k.attack || 0.004;
+      if (a.app) return void a.app.play({ type, f0, f1, dur, vol, attack, hz: k.hz || 0, steps: k.steps || 0, grain: k.grain || 0 }).catch(() => {});
+      if (k.hz || k.grain) return grainy(a, k, type, f0, f1, dur, vol);
       const t = a.currentTime;
       const o = a.createOscillator(), g = a.createGain();
       o.type = type;
       o.frequency.setValueAtTime(f0, t);
       o.frequency.exponentialRampToValueAtTime(f1, t + dur * 0.8);
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(vol, t + 0.004);
+      g.gain.exponentialRampToValueAtTime(vol, t + attack);
       g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
       o.connect(g).connect(a.destination);
       o.start(t);
@@ -2061,6 +2111,9 @@
   }, true);
 
   /* ---------- sound & reminder ---------- */
+
+  // picking a theme lets you hear it
+  $('#looks').addEventListener('click', (e) => { if (e.target.closest('button')) sfx.pop(); });
 
   const soundBtn = $('#soundBtn');
   const drawSound = () => { soundBtn.textContent = sfx.muted ? 'sound off' : 'sound on'; };
