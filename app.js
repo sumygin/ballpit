@@ -234,9 +234,9 @@
   /* ================= physics ================= */
 
   const H = 1 / 480;          // fixed substep
-  const GRAV = 2300;
+  const GRAV = 3700;
   const DAMP = 0.99965;
-  const REST = 0.42;          // wall/floor restitution
+  const REST = 0.31;          // wall/floor restitution
   const FRICTION = 0.985;
 
   let balls = [];
@@ -472,8 +472,8 @@
       thump() {
         const a = ready();
         if (!a) return;
-        blip(a, 'sine', 190, 55, 0.26, 0.55);
-        blip(a, 'triangle', 620, 240, 0.09, 0.16);
+        blip(a, 'sine', 150, 42, 0.32, 0.66);
+        blip(a, 'triangle', 480, 170, 0.09, 0.18);
       },
       // a quiet crumble for a ball taken back
       burn() {
@@ -495,8 +495,8 @@
         const now = a.currentTime;
         if (now - lastTick < 0.03) return;
         lastTick = now;
-        const f = Math.min(800, (400 * R) / r) * (0.88 + Math.random() * 0.24);
-        blip(a, 'sine', f, f * 0.55, 0.06, Math.min(0.09, 0.015 + speed / 12000));
+        const f = Math.min(640, (320 * R) / r) * (0.88 + Math.random() * 0.24);
+        blip(a, 'sine', f, f * 0.5, 0.07, Math.min(0.11, 0.02 + speed / 11000));
       },
     };
   })();

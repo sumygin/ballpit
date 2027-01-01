@@ -42,14 +42,18 @@
 :root[data-style="pixel"] .calbtn svg { shape-rendering: crispEdges; }
 :root[data-style="pixel"] .calbtn rect { rx: 0; }
 /* everything keeps its own shape; filled ones get their round corners cut in steps of --u */
-:root[data-style="pixel"] :is(.card, #span, #spanThumb, .yr, .lvtag, .meta .streak, .seg button, #freq, #calFreq, #calType, .acts button,
+:root[data-style="pixel"] #span::before,
+:root[data-style="pixel"] :is(.card, #spanThumb, .yr, .lvtag, .meta .streak, .seg button, #freq, #calFreq, #calType, .acts button,
 .lv input, #advN, #frEmail, .setrow input[type=time], .acctbtns button, #looks button, #away) {
   --u: 2px;
   clip-path: polygon(calc(var(--u) * 4) 0, calc(100% - var(--u) * 4) 0, calc(100% - var(--u) * 4) calc(var(--u) * 1), calc(100% - var(--u) * 2) calc(var(--u) * 1), calc(100% - var(--u) * 2) calc(var(--u) * 2), calc(100% - var(--u) * 1) calc(var(--u) * 2), calc(100% - var(--u) * 1) calc(var(--u) * 4), 100% calc(var(--u) * 4), 100% calc(100% - var(--u) * 4), calc(100% - var(--u) * 1) calc(100% - var(--u) * 4), calc(100% - var(--u) * 1) calc(100% - var(--u) * 2), calc(100% - var(--u) * 2) calc(100% - var(--u) * 2), calc(100% - var(--u) * 2) calc(100% - var(--u) * 1), calc(100% - var(--u) * 4) calc(100% - var(--u) * 1), calc(100% - var(--u) * 4) 100%, calc(var(--u) * 4) 100%, calc(var(--u) * 4) calc(100% - var(--u) * 1), calc(var(--u) * 2) calc(100% - var(--u) * 1), calc(var(--u) * 2) calc(100% - var(--u) * 2), calc(var(--u) * 1) calc(100% - var(--u) * 2), calc(var(--u) * 1) calc(100% - var(--u) * 4), 0 calc(100% - var(--u) * 4), 0 calc(var(--u) * 4), calc(var(--u) * 1) calc(var(--u) * 4), calc(var(--u) * 1) calc(var(--u) * 2), calc(var(--u) * 2) calc(var(--u) * 2), calc(var(--u) * 2) calc(var(--u) * 1), calc(var(--u) * 4) calc(var(--u) * 1));
 }
 :root[data-style="pixel"] .card { --u: 5px; }
 :root[data-style="pixel"] #ring { border-radius: 0; }
-:root[data-style="pixel"] :is(#span, .yr) { --u: 3px; }
+:root[data-style="pixel"] #span::before, :root[data-style="pixel"] .yr { --u: 3px; }
+/* the switcher's pixel corners go on a backing layer: clipping #span itself also cuts off the arrows beside it */
+:root[data-style="pixel"] #span { background: none; isolation: isolate; }
+:root[data-style="pixel"] #span::before { content: ''; position: absolute; inset: 0; z-index: -1; background: var(--chip); }
 :root[data-style="pixel"] #spanThumb { --u: 2px; }
 :root[data-style="pixel"] #looks button[aria-checked="true"] { background: var(--ink); color: var(--bg); }
 :root[data-style="pixel"] .c.today { box-shadow: inset 0 0 0 3px var(--ink); }
