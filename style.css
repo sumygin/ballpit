@@ -163,15 +163,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--muted-hover
 .habit.filled .name span { background-position: 0 0; }
 
 .habit.pop .name { animation: pop .5s var(--ease); }
-/* ticking a habit: a streak of light follows the colour across its name */
-.habit.pop.filled .name span {
-  background-image: linear-gradient(105deg, transparent 42%, rgba(255, 255, 255, .85) 50%, transparent 58%), linear-gradient(90deg, var(--c) 0 50%, var(--rest) 50% 100%);
-  background-size: 300% 100%, 200.5% 100%;
-  background-position: -60% 0, 0 0;
-  animation: sheen .8s .25s ease-out both;
-}
-@keyframes sheen { from { background-position: 100% 0, 0 0; } to { background-position: -60% 0, 0 0; } }
-@media (prefers-reduced-motion: reduce) { .habit.pop.filled .name span { animation: none; } }
 @keyframes pop {
   30% { transform: scale(1.04); }
   100% { transform: scale(1); }
