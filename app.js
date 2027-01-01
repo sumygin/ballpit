@@ -2079,7 +2079,7 @@
     addEventListener(ev, (e) => { 
       if (e.pointerId !== finger) return;
       finger = null; pointer.on = e.pointerType === 'mouse';
-      if (held) { held = null; haptic(FEEL.throw); return; } // a throw is not a flick to another period
+      if (held) { held = null; thrown = true; haptic(FEEL.throw); return; } // a throw is not a flick to another period
       // a quick sideways flick goes back or forward a period; a slower drag only pushes the balls around
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
       if (e.type === 'pointerup' && e.timeStamp - drag.t0 < 350 && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.6) {
@@ -2106,7 +2106,7 @@
   // a light knock for any button. Ticking a habit has its own, stronger one
   addEventListener('click', (e) => {
     const b = e.target.closest?.('button, input[type=checkbox], .lvline');
-    if (b && !b.matches('.name, .lvline, #cal .c, .try button')) haptic(FEEL.button, 60);
+    if (b && !b.matches('.name, .lvline, #cal .c')) haptic(FEEL.button, 60);
   }, true);
 
   /* ---------- sound & reminder ---------- */
@@ -2240,132 +2240,107 @@
   tools.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && b !== soundBtn && b.id !== 'themeBtn') closeOverlay(settings); });
   addEventListener('keydown', (e) => { if (e.key === 'Escape') closeOverlay(settings); });
 
-  // three things to try on two pretend habits, in a little pit of its own. Nothing here is saved
-  const tour = $('#tour'), tc = $('#tourPit'), tx = tc.getContext('2d'), next = $('#tourNext');
-  const dots = [...tour.querySelectorAll('.dots i')], tries = [...tour.querySelectorAll('.try button')];
+  // five things to do on the real screen. The rest dims, a ring marks the spot, and each step moves on by itself
+  // once it is done. What you add and tick here is real
+  const tour = $('#tour'), ring = $('#ring'), dots = [...tour.querySelectorAll('.dots i')];
+  const keeps = () => state.habits.filter((h) => h.type === 'keep');
+  const ticks = () => keeps().filter((h) => h.done[dayKey()]).length;
   const LESSONS = [
-    ['Tap a habit', 'Finish one and its ball drops into your pit.'],
-    ['Throw it', 'Grab a ball and fling it about.'],
-    ['Change your mind', 'Tap the same habit again and its ball burns away.'],
-    ['That is ballpit', 'Swipe the list to change day. The gear at the top right holds everything else.'],
+    { title: 'Add a habit', text: () => 'Something you want to do. Tap a suggestion or make your own.', at: () => [$('#ideas'), $('#add')], done: () => keeps().length > 0 },
+    { title: 'Tick it off', text: () => 'Tap your habit and its ball drops into the pit.', at: () => [list], done: () => { const n = ticks(); base = Math.min(base, n); return n > base; } },
+    { title: 'Throw it', text: () => 'Grab a ball and fling it about.', at: () => null, done: () => thrown },
+    { title: 'Look back', text: () => (phone.matches ? 'Swipe your list to the right to see yesterday.' : 'Press the left arrow to see yesterday.'), at: () => (phone.matches ? [$('#day'), list] : [$('#day')]), done: () => !!viewDay },
+    { title: 'Make it yours', text: () => 'Open the gear for themes, sound and more.', at: () => [$('#gear')], done: () => !settings.hidden },
   ];
-  const PR = 24, PH = 180;
-  let page = 0, mini = [], bits = [], hand = null, running = 0;
-  function showPage(i) {
-    page = clamp(i, 0, LESSONS.length - 1);
-    $('#tourTitle').textContent = LESSONS[page][0];
-    $('#tourText').textContent = LESSONS[page][1];
-    dots.forEach((d, j) => d.classList.toggle('on', j === page));
-    next.textContent = page === LESSONS.length - 1 ? 'start' : 'next';
+  let page = 0, base = 0, thrown = false, frames = 0, wait = 0, toured = null;
+
+  // the box around the step's elements; no elements means the pit
+  function spotOf(els) {
+    if (!els) return { l: W.L, t: W.top, r: vw(), b: vh() };
+    const boxes = els.map((el) => el.getBoundingClientRect()).filter((b) => b.width && b.height);
+    if (!boxes.length) return null;
+    const pad = 10;
+    return { l: Math.min(...boxes.map((b) => b.left)) - pad, t: Math.min(...boxes.map((b) => b.top)) - pad, r: Math.max(...boxes.map((b) => b.right)) + pad, b: Math.max(...boxes.map((b) => b.bottom)) + pad };
   }
-  const learnt = (p) => { if (page === p) setTimeout(() => { if (page === p) showPage(p + 1); }, 1300); };
-  function tourFrame() {
-    running = 0;
-    if (tour.hidden) return;
-    const w = tc.clientWidth, d = Math.min(devicePixelRatio || 1, 3);
-    if (tc.width !== Math.round(w * d)) { tc.width = Math.round(w * d); tc.height = PH * d; }
-    for (let step = 0; step < 4; step++) {
-      for (const b of mini) {
-        if (b === hand) continue;
-        b.vy += 0.11; b.x += b.vx / 4; b.y += b.vy / 4;
-        if (b.x < PR || b.x > w - PR) { b.x = clamp(b.x, PR, w - PR); b.vx *= -0.6; }
-        if (b.y > PH - PR) { b.y = PH - PR; b.vy *= -0.4; b.vx *= 0.99; }
-        if (b.y < PR && b.vy < 0) { b.y = PR; b.vy *= -0.4; }
-      }
-      for (let i = 0; i < mini.length; i++) {
-        for (let j = i + 1; j < mini.length; j++) {
-          const a = mini[i], b = mini[j], dx = b.x - a.x, dy = b.y - a.y, far = Math.hypot(dx, dy) || 1;
-          if (far >= PR * 2) continue;
-          const nx = dx / far, ny = dy / far, push = (PR * 2 - far) / 2, closing = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
-          a.x -= nx * push; a.y -= ny * push; b.x += nx * push; b.y += ny * push;
-          if (closing <= 0) continue;
-          const k = closing * 0.7;
-          a.vx -= nx * k; a.vy -= ny * k; b.vx += nx * k; b.vy += ny * k;
-          if (closing > 3) knock(clamp(closing / 14, 0.3, 0.7), 0.55, 70);
-        }
-      }
-    }
-    tx.setTransform(d, 0, 0, d, 0, 0);
-    tx.clearRect(0, 0, w, PH);
-    for (const b of mini) Looks.ball(tx, b.c, 0, PR, b.x, b.y, b.i);
-    for (const p of bits) {
-      p.t += 1 / 60; p.vy += 0.12; p.x += p.vx; p.y += p.vy;
-      tx.globalAlpha = Math.max(0, 1 - p.t);
-      tx.fillStyle = p.c;
-      if (Looks.pixel()) block(tx, p.x, p.y, p.s * 2);
-      else tx.fillRect(p.x - p.s, p.y - p.s, p.s * 2, p.s * 2);
-    }
-    tx.globalAlpha = 1;
-    bits = bits.filter((p) => p.t < 1);
-    running = requestAnimationFrame(tourFrame);
-  }
-  tries.forEach((btn, i) => btn.addEventListener('click', () => {
-    const on = !btn.classList.contains('on'), w = tc.clientWidth;
-    btn.classList.toggle('on', on);
-    if (on) {
-      mini.push({ i, c: btn.dataset.c, x: PR + Math.random() * (w - 2 * PR), y: -PR, vx: i ? -0.6 : 0.6, vy: 2 });
-      sfx.pop(mini.length - 1);
-      haptic(FEEL.done);
-      setTimeout(() => { sfx.thump(); haptic(FEEL.land); }, 420);
-      learnt(0);
+
+  // beside the spot on a computer, under or over it on a phone, and never off the screen
+  function place(s, pit) {
+    const w = tour.offsetWidth, h = tour.offsetHeight, gap = 14;
+    let x = (vw() - w) / 2, y;
+    if (pit) {
+      x = W.L + (vw() - W.L - w) / 2;
+      y = W.desktop ? 88 : s.t - h - gap;
+    } else if (W.desktop) {
+      x = s.r + gap + w < vw() ? s.r + gap : s.l - gap - w; // the gear sits at the far right
+      y = s.t;
     } else {
-      const b = mini.find((x) => x.i === i);
-      mini = mini.filter((x) => x !== b);
-      if (b) for (let n = 0; n < 40; n++) {
-        const a = Math.random() * Math.PI * 2, far = Math.sqrt(Math.random()) * PR;
-        bits.push({ x: b.x + Math.cos(a) * far, y: b.y + Math.sin(a) * far, vx: Math.cos(a) * 1.4, vy: Math.sin(a) * 1.4 - 2, s: 1 + Math.random() * 2, t: 0, c: ['#FF6B5E', '#E5484D', '#B3261E', '#6B6662'][n % 4] });
-      }
-      sfx.burn();
-      haptic(FEEL.burn);
-      learnt(2);
+      y = s.b + gap + h < vh() ? s.b + gap : s.t - h - gap;
+      if (y < gap) y = vh() - h - gap;
     }
-  }));
-  const spot = (e) => { const r = tc.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-  tc.addEventListener('pointerdown', (e) => {
-    const [x, y] = spot(e);
-    hand = mini.find((b) => Math.hypot(b.x - x, b.y - y) < PR + 10) || null;
-    if (!hand) return;
-    tc.setPointerCapture(e.pointerId);
-    hand.vx = hand.vy = 0;
-    haptic(FEEL.grab);
-  });
-  tc.addEventListener('pointermove', (e) => {
-    if (!hand) return;
-    const [x, y] = spot(e);
-    hand.vx = clamp(x - hand.x, -14, 14); hand.vy = clamp(y - hand.y, -14, 14);
-    hand.x = x; hand.y = y;
-  });
-  for (const ev of ['pointerup', 'pointercancel']) {
-    tc.addEventListener(ev, () => {
-      if (!hand) return;
-      hand = null;
-      haptic(FEEL.throw);
-      learnt(1);
-    });
+    tour.style.translate = `${Math.round(clamp(x, gap, Math.max(gap, vw() - w - gap)))}px ${Math.round(clamp(y, gap, Math.max(gap, vh() - h - gap)))}px`;
   }
-  const openTour = () => {
-    mini = []; bits = []; hand = null;
-    for (const b of tries) b.classList.remove('on');
-    showPage(0);
-    openOverlay(tour);
-    if (!running) running = requestAnimationFrame(() => requestAnimationFrame(tourFrame));
-  };
-  next.addEventListener('click', () => {
-    sfx.click();
-    if (page < LESSONS.length - 1) return showPage(page + 1);
-    closeOverlay(tour);
+
+  function showPage(i) {
+    page = i;
+    base = ticks();
+    thrown = false;
+    wait = 0;
+    const l = LESSONS[page];
+    $('#tourTitle').textContent = l.title;
+    dots.forEach((d, j) => d.classList.toggle('on', j === page));
+  }
+
+  function tourFrame() {
+    const l = LESSONS[page], els = l.at(), s = spotOf(els);
+    const text = l.text();
+    if ($('#tourText').textContent !== text) $('#tourText').textContent = text;
+    if (s) {
+      Object.assign(ring.style, { left: `${s.l}px`, top: `${s.t}px`, width: `${s.r - s.l}px`, height: `${s.b - s.t}px` });
+      ring.classList.toggle('pit', !els);
+      place(s, !els);
+    }
+    if (!wait && l.done()) {
+      if (page === LESSONS.length - 1) return endTour();
+      // a moment to watch what just happened
+      wait = setTimeout(() => showPage(page + 1), 1100);
+    }
+    frames = requestAnimationFrame(tourFrame);
+  }
+
+  function openTour() {
+    endTour(true);
+    goDay(0);
+    tour.hidden = ring.hidden = false;
+    showPage(keeps().length ? 1 : 0); // someone replaying it has habits already
+    // appear in place, then glide between steps
+    ring.style.transition = tour.style.transition = 'none';
+    tourFrame();
+    requestAnimationFrame(() => requestAnimationFrame(() => { ring.style.transition = tour.style.transition = ''; }));
+    try { localStorage.setItem('ballpit.tour', 'going'); } catch (e) { /* ignore */ }
+  }
+
+  function endTour(restarting) {
+    cancelAnimationFrame(frames);
+    clearTimeout(wait);
+    if (tour.hidden) return;
+    tour.hidden = ring.hidden = true;
+    if (restarting === true) return;
+    goDay(0);
     try { localStorage.setItem('ballpit.tour', '1'); } catch (e) { /* ignore */ }
-  });
+    // sign-in is offered after this; let an open settings window be closed first
+    const later = () => { if (!settings.hidden) return setTimeout(later, 300); toured?.(); };
+    later();
+  }
+  $('#tourSkip').addEventListener('click', () => endTour());
   $('#helpBtn').addEventListener('click', openTour);
 
-  // the very first visit opens the tutorial by itself. sync.js offers sign-in once it is finished
+  // the very first visit starts it by itself, and a reload part way through starts it again.
+  // sync.js offers sign-in once it is over
   let firstRun = null;
   try {
-    if (!localStorage.getItem('ballpit.tour') && !localStorage.getItem(AWAY) && !holding()) {
-      firstRun = new Promise((done) => {
-        const finished = () => { if (tour.hidden) { next.removeEventListener('click', finished); done(); } };
-        next.addEventListener('click', finished);
-      });
+    const seen = localStorage.getItem('ballpit.tour');
+    if (seen === 'going' || (!seen && !localStorage.getItem(AWAY) && !holding())) {
+      firstRun = new Promise((done) => { toured = done; });
       openTour();
     }
   } catch (e) { /* ignore */ }

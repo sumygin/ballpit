@@ -125,19 +125,13 @@
     </div>
   </div>
 
-  <div id="tour" class="overlay" hidden>
-    <div class="card" role="dialog" aria-label="How ballpit works">
-      <h2 id="tourTitle"></h2>
-      <p id="tourText" role="status"></p>
-      <div class="try">
-        <button type="button" data-c="#4D9DE0" style="--c: #4D9DE0">Read</button>
-        <button type="button" data-c="#3BB273" style="--c: #3BB273">Walk</button>
-      </div>
-      <canvas id="tourPit" aria-label="Practice pit"></canvas>
-      <div class="tourfoot">
-        <div class="dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-        <button id="tourNext" type="button">next</button>
-      </div>
+  <div id="ring" hidden></div>
+  <div id="tour" class="card" role="dialog" aria-label="How ballpit works" hidden>
+    <h2 id="tourTitle"></h2>
+    <p id="tourText" role="status"></p>
+    <div class="tourfoot">
+      <div class="dots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+      <button id="tourSkip" type="button">skip</button>
     </div>
   </div>
 

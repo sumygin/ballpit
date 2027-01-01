@@ -639,25 +639,24 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--muted-hover
 #settings #account { margin: 0; }
 #settings #version { margin: 8px 0 0; text-align: center; }
 
-#tour .card { width: 340px; padding: 24px 0 20px; overflow: hidden; }
-#tourTitle { font-size: 26px; font-weight: 650; letter-spacing: -.025em; text-align: center; padding: 0 22px; }
-#tourText { font-size: 15px; line-height: 1.45; color: var(--soft); text-align: center; min-height: 4.4em; padding: 8px 26px 0; text-wrap: balance; }
-.try { display: flex; justify-content: center; gap: 28px; margin: 4px 0 10px; }
-.try button { font-size: 28px; font-weight: 650; letter-spacing: -.025em; padding: 2px 6px; color: var(--muted-hover); transition: color .3s ease, transform .15s ease; }
-.try button.on { color: var(--c); }
-.try button:active { transform: scale(.95); }
-#tourPit { display: block; margin: 0 22px; width: calc(100% - 44px); height: 180px; border-radius: 18px; background: var(--chip); touch-action: none; cursor: grab; }
-.tourfoot { display: flex; align-items: center; justify-content: space-between; padding: 12px 22px 0; }
+/* the tutorial: everything but the ringed spot fades back, and stays usable */
+#ring {
+  position: fixed; z-index: 8; pointer-events: none;
+  border-radius: 20px;
+  box-shadow: 0 0 0 2px var(--ink), 0 0 0 200vmax color-mix(in srgb, var(--bg) 76%, transparent);
+  transition: left .38s var(--ease), top .38s var(--ease), width .38s var(--ease), height .38s var(--ease);
+}
+#ring.pit { border-radius: 0; }
+#tour { position: fixed; z-index: 9; left: 0; top: 0; width: 280px; max-width: calc(100% - 28px); padding: 18px 20px 14px; transform: none; transition: translate .38s var(--ease); }
+#ring[hidden], #tour[hidden] { display: none; }
+#tourTitle { font-size: 20px; font-weight: 650; letter-spacing: -.025em; }
+#tourText { font-size: 14px; line-height: 1.45; color: var(--soft); min-height: 2.9em; margin-top: 4px; }
+.tourfoot { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; }
 .dots { display: flex; gap: 6px; }
 .dots i { width: 6px; height: 6px; border-radius: 99px; background: var(--muted); transition: width .35s var(--ease), background .35s var(--ease); }
 .dots i.on { width: 18px; background: var(--ink); }
-#tourNext {
-  min-width: 108px; padding: 11px 18px; border-radius: 999px;
-  font-size: 12px; letter-spacing: .06em; text-transform: uppercase;
-  background: var(--ink); color: var(--bg);
-  transition: transform .18s ease;
-}
-#tourNext:active { transform: scale(.95); }
+#tourSkip { font-size: 13px; color: var(--soft); padding: 4px 0 4px 12px; }
+@media (prefers-reduced-motion: reduce) { #ring, #tour { transition: none; } }
 
 
 /* ---------- small screens: list on top, pit underneath ---------- */
