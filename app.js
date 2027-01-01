@@ -7,10 +7,11 @@
   // light, deep), spaced as far apart to the eye as they go while still reading on a dark or light page
   const LIMIT = 30;
   const PALETTE = [
-    // red     orange     yellow     green      blue       violet     pink       teal       sky        lime
-    '#D27F80', '#F77100', '#CB9800', '#02B932', '#5F8BFD', '#B569FB', '#FA3EA8', '#00B8A9', '#03B2F2', '#81A65D',
-    '#FFA190', '#FEC899', '#FCCF0B', '#14F483', '#9CBDFF', '#E2C7FE', '#FE98CD', '#19DECA', '#90E2FF', '#A7D01C',
-    '#D10039', '#BA5301', '#805D00', '#00783E', '#3855E2', '#8842C1', '#AB507B', '#0F8985', '#006B99', '#708100',
+    // the seven rainbow colours, then 23 more shades of them
+    '#FF2D2D', '#FF8A00', '#FFD500', '#16B83C', '#0A84FF', '#4B3FE0', '#A93CF0',
+    '#BE7F59', '#B1A917', '#06A690', '#6BA4D5', '#9781FF', '#E266F4', '#B778AE', '#FE5A9F',
+    '#FEACA6', '#B0D699', '#69EB34', '#20FEE1', '#00D4F9', '#BDE3FF', '#D6AEFF', '#D70F70',
+    '#B91C00', '#756600', '#008903', '#00767A', '#6F6ABB', '#A51A9A', '#93516A',
   ];
   const inPalette = (c) => PALETTE.includes(String(c).toUpperCase());
 
@@ -1487,17 +1488,6 @@
       shake(2);
       wave();
       setTimeout(() => { wave(); shake(1.4); }, 480);
-      const mine = [h.color, h.color, '#ffd23f', '#ffffff'];
-      const wide = W.desktop ? vw() - side.offsetWidth : vw(), left = vw() - wide;
-      for (let i = 0; i < 180; i++) {
-        const from = i % 3; // one fountain in each corner and one in the middle
-        effects.push({
-          ash: true, life: 1.1 + Math.random() * 0.9, t: -Math.random() * 0.35,
-          x: left + wide * [0.08, 0.5, 0.92][from], y: vh() - 10,
-          vx: (Math.random() - 0.5) * 260 + [120, 0, -120][from], vy: -320 - Math.random() * 330,
-          dot: 3 + Math.random() * 4, c: mine[i % mine.length],
-        });
-      }
     }, 750);
   }
 
