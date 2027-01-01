@@ -267,6 +267,7 @@
   const effects = [];         // spawn rings
   const impacts = [];
   const pointer = { x: -9999, y: -9999, on: false };
+  let held = null;            // the ball picked up by a finger or the mouse
 
   const radius = (b) => {
     let k = b.grow < 1 ? easeOutBack(b.grow) : 1;
@@ -312,6 +313,11 @@
       if (v > vmax) { vx *= vmax / v; vy *= vmax / v; }
       b.sp = v / H;
       b.px = b.x; b.py = b.y;
+      if (b === held) { // follows the pointer; what it was doing when let go is the throw
+        b.x += (pointer.x - b.x) * 0.08;
+        b.y += (Math.max(pointer.y, W.top + b.r) - b.y) * 0.08;
+        continue;
+      }
       b.x += vx; b.y += vy + g;
     }
 
@@ -319,6 +325,7 @@
     if (pointer.on && pointer.x > W.L && pointer.y > W.top) {
       const pr = 70;
       for (const b of balls) {
+        if (b === held) continue;
         const dx = b.x - pointer.x, dy = b.y - pointer.y;
         const d = Math.hypot(dx, dy), lim = pr + b.r;
         if (d < lim && d > 0.01) {
@@ -395,10 +402,10 @@
         muted = v;
         try { localStorage.setItem('ballpit.muted', v ? '1' : '0'); } catch (e) { /* ignore */ }
       },
-      pop() {
+      pop(step = 0) { // each step is a whole tone higher
         const a = ready();
         if (!a) return;
-        const k = 0.94 + Math.random() * 0.12;
+        const k = (0.97 + Math.random() * 0.06) * 2 ** (Math.min(step, 6) / 6);
         blip(a, 'sine', 700 * k, 150 * k, 0.16, 0.42);        // the body of the pop
         blip(a, 'triangle', 1500 * k, 380 * k, 0.07, 0.1);    // a little snap on top
       },
@@ -787,6 +794,14 @@
   const ghostEdge = 'rgba(0,0,0,.18)';
   const RING = 'rgba(255,255,255,.55)';
 
+  // the border round each ball: its own colour, a bit darker
+  const borders = new Map();
+  function borderOf(color) {
+    let c = borders.get(color);
+    if (!c) borders.set(color, (c = `rgb(${hexToRgb(color).map((v) => Math.round(v * 0.78))})`));
+    return c;
+  }
+
   const levelOf = (b) => {
     const pr = progCache.get(b.h);
     return pr ? pr.dayLevel[b.d] || 0 : 0;
@@ -822,7 +837,8 @@
       const r = radius(b);
       if (r < 0.3 || !seen(b, r)) continue;
       ctx.globalAlpha = b.dying ? 1 - b.die * 0.6 : 1;
-      ctx.fillStyle = b.c;
+      const inner = r * 0.86;
+      ctx.fillStyle = borderOf(b.c);
       ctx.beginPath();
       ctx.arc(b.x, b.y, r, 0, Math.PI * 2);
       ctx.fill();
@@ -831,16 +847,20 @@
         ctx.lineWidth = 1;
         ctx.stroke();
       }
+      ctx.fillStyle = b.c;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, inner, 0, Math.PI * 2);
+      ctx.fill();
 
       // one soft ring per level the day was completed at, in the same places on every ball
       const lv = levelOf(b);
       if (lv && r > 3) {
-        const gap = r * Math.min(0.15, 0.75 / lv); // from the sixth ring on they close up to fit
+        const gap = inner * Math.min(0.15, 0.75 / lv); // from the sixth ring on they close up to fit
         ctx.strokeStyle = RING;
         ctx.lineWidth = clamp(r * 0.027, 0.75, 1.5);
         for (let i = 1; i <= lv; i++) {
           ctx.beginPath();
-          ctx.arc(b.x, b.y, r - gap * i, 0, Math.PI * 2);
+          ctx.arc(b.x, b.y, inner - gap * i, 0, Math.PI * 2);
           ctx.stroke();
         }
       }
@@ -1267,7 +1287,7 @@
     show(t);
     if (h.type === 'keep') {
       if (h.done[t]) { delete h.done[t]; removeBall(h.id, t); }
-      else { h.done[t] = true; enqueue(h.id, t, 120); sfx.pop(); }
+      else { h.done[t] = true; enqueue(h.id, t, 120); cheer(t); }
       mark(h, 'done', t);
     } else {
       if (h.slips[t]) delete h.slips[t];
@@ -1281,6 +1301,20 @@
     syncRows();
     refreshCal();
     touch();
+  }
+
+  // the pop climbs with each habit ticked today; the last one sets the whole pit hopping, once a day
+  let cheered = '';
+  function cheer(t) {
+    const keep = state.habits.filter((h) => typeOn(h, t) === 'keep');
+    const ticked = keep.filter((h) => h.done[t]).length;
+    sfx.pop(ticked - 1);
+    if (keep.length < 2 || ticked < keep.length || cheered === t) return;
+    cheered = t;
+    setTimeout(() => {
+      if (!calm()) wave();
+      [2, 4, 6].forEach((step, i) => setTimeout(() => sfx.pop(step), i * 90));
+    }, 700); // after the last ball has dropped in
   }
 
   function addHabit(name, type, per = 7) {
@@ -1801,11 +1835,13 @@
     finger = e.pointerId;
     drag = { x: e.clientX, y: e.clientY, t0: e.timeStamp };
     point(e);
+    held = [...balls].reverse().find((b) => !b.dying && Math.hypot(b.x - e.clientX, b.y - e.clientY) < Math.max(b.r, 18)) || null;
   });
   for (const ev of ['pointerup', 'pointercancel']) {
     addEventListener(ev, (e) => { 
       if (e.pointerId !== finger) return;
       finger = null; pointer.on = e.pointerType === 'mouse';
+      if (held) { held = null; return; } // a throw is not a flick to another period
       // a quick sideways flick goes back or forward a period; a slower drag only pushes the balls around
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
       if (e.type === 'pointerup' && e.timeStamp - drag.t0 < 350 && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.6) {
@@ -1835,6 +1871,26 @@
   const drawSound = () => { soundBtn.textContent = sfx.muted ? 'sound off' : 'sound on'; };
   soundBtn.addEventListener('click', () => { sfx.mute(!sfx.muted); drawSound(); sfx.pop(); });
   drawSound();
+
+  // light or dark by hand, or "auto" to follow the device. style.css has its dark colours in
+  // prefers-color-scheme rules, so choosing one here switches those rules on or off
+  const THEMES = ['auto', 'light', 'dark'];
+  const themeBtn = $('#themeBtn');
+  const darkRules = [...document.styleSheets].flatMap((s) => { try { return [...s.cssRules]; } catch (e) { return []; } })
+    .filter((r) => r.media?.mediaText.includes('prefers-color-scheme'));
+  let theme = 'auto';
+  try { theme = THEMES.find((x) => x === localStorage.getItem('ballpit.theme')) || 'auto'; } catch (e) { /* ignore */ }
+  const drawTheme = () => {
+    for (const r of darkRules) r.media.mediaText = { auto: '(prefers-color-scheme: dark)', light: 'not all', dark: 'all' }[theme];
+    document.documentElement.style.colorScheme = theme === 'auto' ? 'light dark' : theme; // form fields and scrollbars
+    themeBtn.textContent = `theme ${theme}`;
+  };
+  themeBtn.addEventListener('click', () => {
+    theme = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
+    try { localStorage.setItem('ballpit.theme', theme); } catch (e) { /* ignore */ }
+    drawTheme();
+  });
+  drawTheme();
 
   // one daily notification, in the iPhone app only. Kept per device, off until switched on.
   const notes = window.Capacitor?.isNativePlatform?.() && window.Capacitor.Plugins?.LocalNotifications;
@@ -1932,7 +1988,7 @@
   $('#settingsClose').addEventListener('click', () => closeOverlay(settings));
   settings.addEventListener('pointerdown', (e) => { if (e.target === settings) closeOverlay(settings); });
   // friends, reminder and account open windows of their own; sound just flips in place
-  tools.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && b !== soundBtn && b.id !== 'countBtn') closeOverlay(settings); });
+  tools.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && b !== soundBtn && b.id !== 'countBtn' && b.id !== 'themeBtn') closeOverlay(settings); });
   addEventListener('keydown', (e) => { if (e.key === 'Escape') closeOverlay(settings); });
 
   const tour = $('#tour'), track = tour.querySelector('.tourtrack'), dots = [...tour.querySelectorAll('.dots i')], next = $('#tourNext');
