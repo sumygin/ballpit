@@ -1,10 +1,11 @@
 // The looks ballpit can wear. A theme changes how balls, text, controls and the logo are drawn, never
 // where anything is. style.css is the original look; themes.css has what each other one changes.
 window.Looks = (() => {
-  const LIST = [['og', 'original'], ['pixel', 'pixel'], ['sticker', 'sticker'], ['gumball', 'gumball'],
+  const LIST = [['og', 'classic'], ['pixel', 'pixel'], ['sticker', 'sticker'], ['gumball', 'gumball'],
     ['flat', 'flat'], ['crayon', 'crayon'], ['riso', 'riso'], ['clay', 'clay']];
   const GHOST = '#FFFFFF';
-  const PX = 1.5; // the pixel theme's block, in CSS pixels
+  // the pixel theme's block, in CSS pixels. Chunkier on the website, where there is more room than in the app
+  const PX = window.Capacitor?.isNativePlatform?.() ? 1.5 : 4;
   const TAU = Math.PI * 2;
   const root = document.documentElement;
   const listeners = [];
@@ -47,24 +48,28 @@ window.Looks = (() => {
     sticker(g, c, bands, r) {
       const s = r / 25;
       circle(g, 2 * s, 3 * s, r - s, dark ? '#000' : '#1c1c1e');
-      circle(g, 0, 0, r - 1.5 * s, '#fff', '#1c1c1e', 2.5 * s);
-      circle(g, 0, 0, r - 6 * s, c);
-      for (let i = 1; i <= bands; i++) circle(g, 0, 0, r - (6 + i * 6) * s, null, '#fff', 2.5 * s);
+      if (dark) circle(g, 0, 0, r - 1.5 * s, shade(c, 0.84), '#000', 2.5 * s); // no white edge, softer colour: less glare
+      else {
+        circle(g, 0, 0, r - 1.5 * s, '#fff', '#1c1c1e', 2.5 * s);
+        circle(g, 0, 0, r - 6 * s, c);
+      }
+      for (let i = 1; i <= bands; i++) circle(g, 0, 0, r - (6 + i * 6) * s, null, dark ? '#000' : '#fff', 2.5 * s);
       g.beginPath();
-      g.arc(0, 0, r * 0.48, 3.5, 4.6);
-      g.strokeStyle = '#fff'; g.lineWidth = 3.5 * s; g.lineCap = 'round'; g.stroke();
+      g.arc(0, 0, r * 0.6, 3.5, 4.6);
+      g.strokeStyle = dark ? 'rgba(255,255,255,.28)' : '#fff'; g.lineWidth = 3 * s; g.lineCap = 'round'; g.stroke();
     },
     gumball(g, c, bands, r) {
+      const base = dark ? shade(c, 0.86) : c;
       const gr = g.createRadialGradient(-r * 0.35, -r * 0.4, r * 0.04, 0, 0, r * 1.15);
-      gr.addColorStop(0, '#fff');
-      gr.addColorStop(0.3, c);
-      gr.addColorStop(0.72, c);
-      gr.addColorStop(1, shade(c, 0.65));
+      gr.addColorStop(0, c);
+      gr.addColorStop(0.4, base);
+      gr.addColorStop(0.72, base);
+      gr.addColorStop(1, shade(c, 0.62));
       circle(g, 0, 0, r, gr);
-      for (let i = 1; i <= bands; i++) circle(g, 0, 0, r * (1 - 0.2 * i), null, 'rgba(255,255,255,.55)', r * 0.1);
+      for (let i = 1; i <= bands; i++) circle(g, 0, 0, r * (1 - 0.2 * i), null, 'rgba(255,255,255,.3)', r * 0.1);
       g.beginPath();
-      g.ellipse(-r * 0.32, -r * 0.45, r * 0.28, r * 0.16, -0.6, 0, TAU);
-      g.fillStyle = 'rgba(255,255,255,.85)'; g.fill();
+      g.ellipse(-r * 0.36, -r * 0.48, r * 0.2, r * 0.11, -0.6, 0, TAU);
+      g.fillStyle = `rgba(255,255,255,${dark ? 0.35 : 0.55})`; g.fill();
     },
     flat(g, c, bands, r) {
       circle(g, 0, 0, r - 0.5, c);
@@ -179,13 +184,18 @@ window.Looks = (() => {
     c.width = c.height = 128;
     const g = c.getContext('2d');
     g.translate(64, 64);
-    const hole = () => circle(g, 0, 0, 33, '#fff');
+    // the middle is see-through in every theme, like the app's own icon
+    const hole = () => {
+      g.globalCompositeOperation = 'destination-out';
+      circle(g, 0, 0, 33, '#000');
+      g.globalCompositeOperation = 'source-over';
+    };
     if (id === 'pixel') {
       for (let y = 0; y < 18; y++) {
         for (let x = 0; x < 18; x++) {
           const far = Math.hypot(x - 8.5, y - 8.5);
-          if (far > 9.1) continue;
-          g.fillStyle = far > 7.1 ? RED : far > 5.2 ? ORANGE : '#fff';
+          if (far > 9.1 || far <= 5.2) continue;
+          g.fillStyle = far > 7.1 ? RED : ORANGE;
           g.fillRect(x * 7 - 63, y * 7 - 63, 7, 7);
         }
       }
@@ -193,18 +203,19 @@ window.Looks = (() => {
       circle(g, 3, 5, 56, '#1c1c1e');
       circle(g, 0, 0, 55, RED, '#1c1c1e', 6);
       circle(g, 0, 0, 40, ORANGE);
-      circle(g, 0, 0, 27, '#fff', '#1c1c1e', 5);
-      g.beginPath(); g.arc(0, 0, 46, 3.5, 4.5); g.strokeStyle = '#fff'; g.lineWidth = 7; g.lineCap = 'round'; g.stroke();
+      hole();
+      circle(g, 0, 0, 33, null, '#1c1c1e', 5);
+      g.beginPath(); g.arc(0, 0, 46, 3.5, 4.5); g.strokeStyle = dark ? 'rgba(255,255,255,.35)' : '#fff'; g.lineWidth = 7; g.lineCap = 'round'; g.stroke();
     } else if (id === 'gumball' || id === 'clay') {
       circle(g, 0, 0, 58, RED);
       circle(g, 0, 0, 44, ORANGE);
-      hole();
       const gr = g.createRadialGradient(-20, -24, 2, 0, 0, 66);
-      gr.addColorStop(0, `rgba(255,255,255,${id === 'gumball' ? 0.95 : 0.45})`);
+      gr.addColorStop(0, `rgba(255,255,255,.45)`);
       gr.addColorStop(0.35, 'rgba(255,255,255,0)');
       gr.addColorStop(0.72, 'rgba(0,0,0,0)');
       gr.addColorStop(1, 'rgba(0,0,0,.35)');
       circle(g, 0, 0, 58, gr);
+      hole();
     } else if (id === 'flat') {
       circle(g, 0, 0, 47, null, RED, 26);
       circle(g, 0, 0, 22, ORANGE);

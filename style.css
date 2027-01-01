@@ -136,7 +136,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--muted-hover
 
 .name {
   display: block;
-  max-width: calc(100% - 60px);
+  max-width: calc(100% - 44px);
   text-align: left;
   transition: transform .18s ease;
 }
@@ -145,9 +145,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--muted-hover
 .name span {
   display: inline-block;
   max-width: 100%;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
   font-size: 30px;
   font-weight: 650;
   letter-spacing: -.025em;

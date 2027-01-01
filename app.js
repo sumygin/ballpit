@@ -696,7 +696,7 @@
         vx = 420 + Math.random() * 260;
         vy = -(240 + Math.random() * 200);
       } else {
-        x = clamp(rc.left + Math.min(rc.width, 160) / 2 + 40, W.L + r, W.R - r);
+        x = W.L + r + Math.random() * Math.max(0, W.R - W.L - 2 * r); // anywhere along the top
         y = W.top + r; // in through the top of the pit
         vx = (Math.random() - 0.5) * 240;
         vy = 60;
@@ -707,7 +707,7 @@
     }
     const z = zones.get('') || W;
     x = clamp(x, z.L + r, z.R - r);
-    if (q.first) { x = (z.L + z.R) / 2; y = W.top + r * (W.desktop ? -3 : 2.5); vx = 0; vy = 0; }
+    if (q.first) { x = W.desktop ? (z.L + z.R) / 2 : x; y = W.top + r * (W.desktop ? -3 : 2.5); vx = 0; vy = 0; }
     const b = makeBall(q.h, q.d, q.s, x, y, vx, vy);
     b.won = !!q.won;
     balls.push(b);
@@ -2251,7 +2251,7 @@
     const on = !btn.classList.contains('on'), w = tc.clientWidth;
     btn.classList.toggle('on', on);
     if (on) {
-      mini.push({ i, c: btn.dataset.c, x: w * (i ? 0.62 : 0.38), y: -PR, vx: i ? -0.6 : 0.6, vy: 2 });
+      mini.push({ i, c: btn.dataset.c, x: PR + Math.random() * (w - 2 * PR), y: -PR, vx: i ? -0.6 : 0.6, vy: 2 });
       sfx.pop(mini.length - 1);
       haptic(FEEL.done);
       setTimeout(() => { sfx.thump(); haptic(FEEL.land); }, 420);
