@@ -1283,6 +1283,28 @@
   let viewDay = null;
   const shownDay = () => viewDay || dayKey();
 
+  // the line under a name. A streak slides in, bumps as it counts up and fades away, rather than blinking
+  function setMeta(r, text) {
+    if (r.said === text) return;
+    const first = r.said === undefined, had = r.txt.classList.contains('streak');
+    r.said = text;
+    const has = /^[1-9]/.test(text); // not "slipped" or "0 days clean"
+    const show = () => { r.txt.textContent = text; r.txt.classList.toggle('streak', has); };
+    r.anim?.cancel();
+    if (first || calm()) return show();
+    const smooth = 'cubic-bezier(.2, .8, .3, 1)';
+    const gone = { opacity: 0, translate: '-8px 0', scale: 0.85 }, there = { opacity: 1, translate: '0 0', scale: 1 };
+    if (had && !has) {
+      r.anim = r.txt.animate([there, gone], { duration: 180, easing: 'ease-in' });
+      r.anim.onfinish = () => { show(); r.anim = r.txt.animate([{ opacity: 0 }, { opacity: 1 }], 200); };
+      return;
+    }
+    show();
+    r.anim = has && had
+      ? r.txt.animate([{ scale: 1 }, { scale: 1.12 }, { scale: 1 }], { duration: 320, easing: smooth })
+      : r.txt.animate([has ? gone : { opacity: 0 }, there], { duration: 380, easing: smooth });
+  }
+
   function syncRows() {
     const t = shownDay();
     refreshProgress();
@@ -1303,8 +1325,7 @@
         r.lvprog.textContent = pr.level < pr.last ? `${pr.run}/${pr.n}` : '';
       }
       const text = metaText(h, t);
-      r.txt.textContent = text;
-      r.txt.classList.toggle('streak', /^[1-9]/.test(text)); // not "slipped" or "0 days clean"
+      setMeta(r, text);
       const lv = pr ? pr.level : -1;
       if (r.level !== null && lv > r.level) levelUp(r, h.id);
       r.level = lv;
