@@ -269,11 +269,15 @@
   const pointer = { x: -9999, y: -9999, on: false };
   let held = null;            // the ball picked up by a finger or the mouse
 
+  // a higher level makes a bigger ball: level 1 and habits without levels are normal size,
+  // each level above adds 12%, up to level 5
+  const levelSize = (b) => 1 + 0.12 * clamp(levelOf(b) - 1, 0, 4);
+
   const radius = (b) => {
     let k = b.grow < 1 ? easeOutBack(b.grow) : 1;
     if (b.dying) k *= 1 - easeInCubic(b.die);
     if (b.boost) k *= 1 + b.boost;
-    return Math.max(0.01, R * b.s * k);
+    return Math.max(0.01, R * b.s * levelSize(b) * k);
   };
   // sizes only change between frames, so each step uses the size worked out here
   let biggest = 1;
@@ -283,11 +287,12 @@
   }
 
   function targetR(coming = 0) {
-    let n = Math.max(1, balls.filter((b) => !b.dying).length + queue.length + coming);
+    // bigger balls take more room, so they count for more than one
+    let n = Math.max(1, balls.reduce((sum, b) => sum + (b.dying ? 0 : levelSize(b) ** 2), 0) + queue.length + coming);
     let width = W.R - W.L;
     if (view === 'split') { // size for the fullest pit
       const per = new Map([['', queue.length + coming]]);
-      for (const b of balls) if (!b.dying) per.set(b.o, (per.get(b.o) || 0) + 1);
+      for (const b of balls) if (!b.dying) per.set(b.o, (per.get(b.o) || 0) + levelSize(b) ** 2);
       n = Math.max(1, ...per.values());
       width /= zones.size || 1;
     }
@@ -792,7 +797,6 @@
   }
 
   const ghostEdge = 'rgba(0,0,0,.18)';
-  const RING = 'rgba(255,255,255,.55)';
 
   // the border round each ball: its own colour, a bit darker
   const borders = new Map();
@@ -851,19 +855,6 @@
       ctx.beginPath();
       ctx.arc(b.x, b.y, inner, 0, Math.PI * 2);
       ctx.fill();
-
-      // one soft ring per level the day was completed at, in the same places on every ball
-      const lv = levelOf(b);
-      if (lv && r > 3) {
-        const gap = inner * Math.min(0.15, 0.75 / lv); // from the sixth ring on they close up to fit
-        ctx.strokeStyle = RING;
-        ctx.lineWidth = clamp(r * 0.027, 0.75, 1.5);
-        for (let i = 1; i <= lv; i++) {
-          ctx.beginPath();
-          ctx.arc(b.x, b.y, inner - gap * i, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-      }
     }
     ctx.restore();
   }
