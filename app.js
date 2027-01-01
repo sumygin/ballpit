@@ -2082,7 +2082,7 @@
   $('#settingsClose').addEventListener('click', () => closeOverlay(settings));
   settings.addEventListener('pointerdown', (e) => { if (e.target === settings) closeOverlay(settings); });
   // friends, reminder and account open windows of their own; sound just flips in place
-  tools.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && b !== soundBtn && b.id !== 'countBtn' && b.id !== 'themeBtn') closeOverlay(settings); });
+  tools.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && b !== soundBtn && b.id !== 'themeBtn') closeOverlay(settings); });
   addEventListener('keydown', (e) => { if (e.key === 'Escape') closeOverlay(settings); });
 
   const tour = $('#tour'), track = tour.querySelector('.tourtrack'), dots = [...tour.querySelectorAll('.dots i')], next = $('#tourNext');

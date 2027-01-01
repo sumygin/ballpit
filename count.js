@@ -6,10 +6,7 @@
 import config from './firebase-config.js';
 
 const WEEK = 'ballpit.counted'; // the last week this device was counted in
-const OFF = 'ballpit.countOff';
-const btn = document.getElementById('countBtn');
 const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) && location.protocol.startsWith('http');
-const off = () => localStorage.getItem(OFF) === '1' || navigator.globalPrivacyControl === true;
 
 function thisWeek() {
   const d = new Date();
@@ -18,7 +15,7 @@ function thisWeek() {
 }
 
 async function count() {
-  if (local || off() || document.hidden || !config.projectId) return;
+  if (local || navigator.globalPrivacyControl === true || document.hidden || !config.projectId) return;
   const week = thisWeek(), before = localStorage.getItem(WEEK);
   if (before === week || !window.ballpit.getData().habits.length) return;
   localStorage.setItem(WEEK, week); // first, so that two calls can't both send
@@ -35,14 +32,6 @@ async function count() {
     localStorage.setItem(WEEK, before || ''); // not counted: try again next time
   }
 }
-
-const draw = () => { btn.textContent = off() ? 'counting off' : 'counting on'; };
-btn.addEventListener('click', () => {
-  localStorage.setItem(OFF, localStorage.getItem(OFF) === '1' ? '0' : '1');
-  draw();
-  count();
-});
-draw();
 
 window.ballpit.onChange(count);
 document.addEventListener('visibilitychange', count);
