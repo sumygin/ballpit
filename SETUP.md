@@ -27,6 +27,13 @@ service cloud.firestore {
     match /users/{uid} {
       allow read, write: if request.auth != null && request.auth.uid == uid;
     }
+    // weekly user count (count.js): anyone may add exactly 1, nobody may read it from the app
+    match /weekly/{week} {
+      allow create: if week.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+                    && request.resource.data.keys().hasOnly(['n']) && request.resource.data.n == 1;
+      allow update: if request.resource.data.keys().hasOnly(['n'])
+                    && request.resource.data.n == resource.data.n + 1;
+    }
     match /users/{uid}/backups/{day} {
       allow read, write: if request.auth != null && request.auth.uid == uid;
     }
@@ -49,6 +56,8 @@ service cloud.firestore {
 ```
 
 These rules let each signed-in person read and write only their own documents. The one exception: people on your friends list can read your name and ball counts.
+
+To see how many used ballpit in a week: **Firestore Database → Data → weekly**, then open the week (named by its Monday). It counts devices, not people, and anyone determined could add to it, so read it as a good estimate.
 
 ## 5. Run it over http (not file://)
 Google sign-in doesn't work when you open `index.html` straight from disk. Serve the folder instead:

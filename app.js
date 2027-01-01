@@ -185,7 +185,7 @@
   const W = { L: 0, R: 0, top: 0, floor: 0, corner: 0, desktop: true }; // corner: how round the bottom of the pit is
 
   function layout() {
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    dpr = Math.min(window.devicePixelRatio || 1, 3);
     const cw = Math.round(innerWidth * dpr), ch = Math.round(innerHeight * dpr);
     if (canvas.width !== cw) canvas.width = cw; // setting a size clears the canvas, so only when it changed
     if (canvas.height !== ch) canvas.height = ch;
@@ -784,37 +784,8 @@
     requestAnimationFrame(frame);
   }
 
-  let ringColor = '#f6f4ef';
   const ghostEdge = 'rgba(0,0,0,.18)';
-  const readRingColor = () => { ringColor = getComputedStyle(document.body).backgroundColor || ringColor; };
-  try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', readRingColor); } catch (e) { /* old browsers */ }
-
-  // soft halo behind balls above level 1, wider and stronger with each level (maxes out at level 6)
-  const glows = new Map();
-
-  function glowFor(color, step) {
-    const key = color + step;
-    let g = glows.get(key);
-    if (g) return g;
-    const size = 128, half = size / 2;
-    const spread = 1.4 + step * 0.22;           // glow radius, in ball radii
-    const a = 0.3 + step * 0.13;                // opacity right at the ball's edge
-    const [cr, cg, cb] = hexToRgb(color);
-    const hex = (v) => `rgba(${cr},${cg},${cb},${v})`;
-    const img = document.createElement('canvas');
-    img.width = img.height = size;
-    const c = img.getContext('2d');
-    const grad = c.createRadialGradient(half, half, 0, half, half, half);
-    grad.addColorStop(0, hex(a));
-    grad.addColorStop(1 / spread, hex(a));
-    grad.addColorStop((1 + 1 / spread) / 2, hex(a * 0.3));
-    grad.addColorStop(1, hex(0));
-    c.fillStyle = grad;
-    c.fillRect(0, 0, size, size);
-    g = { img, spread };
-    glows.set(key, g);
-    return g;
-  }
+  const RING = 'rgba(255,255,255,.55)';
 
   const levelOf = (b) => {
     const pr = progCache.get(b.h);
@@ -847,17 +818,6 @@
       ctx.arc(e.x, e.y, e.r0 + k * 26, 0, Math.PI * 2);
       ctx.stroke();
     }
-    // all glows go down first, so they never tint a neighbouring ball
-    for (const b of balls) {
-      const r = radius(b), lv = levelOf(b);
-      if (lv < 2 || r < 0.3 || !seen(b, r)) continue;
-      const g = glowFor(b.c, Math.min(lv - 2, 4));
-      const gr = r * g.spread;
-      ctx.globalAlpha = b.dying ? 1 - b.die : 1;
-      ctx.drawImage(g.img, b.x - gr, b.y - gr, gr * 2, gr * 2);
-    }
-    ctx.globalAlpha = 1;
-
     for (const b of balls) {
       const r = radius(b);
       if (r < 0.3 || !seen(b, r)) continue;
@@ -872,17 +832,15 @@
         ctx.stroke();
       }
 
-      // one ring per level the day was completed at
+      // one soft ring per level the day was completed at, in the same places on every ball
       const lv = levelOf(b);
       if (lv && r > 3) {
-        const gap = Math.min(r * 0.2, (r * 0.86) / (lv + 0.3));
-        ctx.strokeStyle = ringColor;
-        ctx.lineWidth = Math.max(0.9, gap * 0.38);
+        const gap = r * Math.min(0.15, 0.75 / lv); // from the sixth ring on they close up to fit
+        ctx.strokeStyle = RING;
+        ctx.lineWidth = clamp(r * 0.027, 0.75, 1.5);
         for (let i = 1; i <= lv; i++) {
-          const rr = r - gap * (i - 0.45);
-          if (rr < 1.2) break;
           ctx.beginPath();
-          ctx.arc(b.x, b.y, rr, 0, Math.PI * 2);
+          ctx.arc(b.x, b.y, r - gap * i, 0, Math.PI * 2);
           ctx.stroke();
         }
       }
@@ -1974,7 +1932,7 @@
   $('#settingsClose').addEventListener('click', () => closeOverlay(settings));
   settings.addEventListener('pointerdown', (e) => { if (e.target === settings) closeOverlay(settings); });
   // friends, reminder and account open windows of their own; sound just flips in place
-  tools.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && b !== soundBtn) closeOverlay(settings); });
+  tools.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && b !== soundBtn && b.id !== 'countBtn') closeOverlay(settings); });
   addEventListener('keydown', (e) => { if (e.key === 'Escape') closeOverlay(settings); });
 
   const tour = $('#tour'), track = tour.querySelector('.tourtrack'), dots = [...tour.querySelectorAll('.dots i')], next = $('#tourNext');
@@ -2073,7 +2031,6 @@
 
   $('#version').textContent = `v${VERSION}`;
   placeTools();
-  readRingColor();
   showDate();
   recolorOld();
   syncRows();
