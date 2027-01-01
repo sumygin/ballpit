@@ -339,7 +339,12 @@
         if (d < lim && d > 0.01) {
           const f = ((lim - d) / lim) * 0.9;
           b.x += (dx / d) * f; b.y += (dy / d) * f;
-        }
+          // a tap as a push takes hold. It must let the ball right go before it can tap again
+          if (!b.pushed && d < b.r + 48) {
+            b.pushed = true;
+            if (stepNo - (b.tapped || -999) > 190) { b.tapped = stepNo; sfx.touch(b.r); } // 190 steps is 0.4 s
+          }
+        } else if (b.pushed && d >= lim) b.pushed = false;
       }
     }
 
@@ -1834,25 +1839,8 @@
   // a mouse pushes balls just by hovering; a finger only while it is down, and only if it started in the pit
   let finger = null, drag = null;
   const point = (e) => { pointer.x = e.clientX; pointer.y = e.clientY; pointer.on = true; };
-  // a tap when the mouse comes up against a ball. Staying on it, or it rolling straight back, is silent
-  // the mouse pushes a ball away before reaching it, so "touching" starts a little outside the ball
-  const TOUCH = 34;
-  let under = new Set();
-  function touching(e) {
-    const now = performance.now(), next = new Set();
-    if (e.target === canvas) {
-      for (const b of balls) {
-        if (b.dying || Math.hypot(b.x - e.clientX, b.y - e.clientY) > b.r + TOUCH) continue;
-        next.add(b);
-        if (under.has(b) || b === held || now - (b.touched || 0) < 500) continue;
-        b.touched = now;
-        sfx.touch(b.r);
-      }
-    }
-    under = next;
-  }
   addEventListener('pointermove', (e) => {
-    if (e.pointerType === 'mouse') { point(e); return touching(e); }
+    if (e.pointerType === 'mouse') return point(e);
     if (e.pointerId === finger) point(e);
   });
   canvas.addEventListener('pointerdown', (e) => {
