@@ -269,18 +269,14 @@
   const pointer = { x: -9999, y: -9999, on: false };
   let held = null;            // the ball picked up by a finger or the mouse
 
-  // a higher level makes a bigger ball: level 1 and habits without levels are normal size,
-  // each level above adds a ring and a border round the outside, up to level 4, so the ball grows with it
-  const BAND = 0.3; // how wide the two are together, in plain ball radii
+  // a level shows as rings inside the ball, not as size
   const bandsOf = (b) => clamp(levelOf(b) - 1, 0, 3);
-  const levelSize = (b) => 1 + BAND * bandsOf(b);
 
   const radius = (b) => {
     let k = b.grow < 1 ? easeOutBack(b.grow) : 1;
     if (b.dying) k *= 1 - easeInCubic(b.die);
     if (b.boost) k *= 1 + b.boost;
-    // the random variation in size would blur the levels, so balls with a level don't get it
-    return Math.max(0.01, R * (levelOf(b) ? 1 : b.s) * levelSize(b) * k);
+    return Math.max(0.01, R * b.s * k);
   };
   // sizes only change between frames, so each step uses the size worked out here
   let biggest = 1;
@@ -290,12 +286,11 @@
   }
 
   function targetR(coming = 0) {
-    // bigger balls take more room, so they count for more than one
-    let n = Math.max(1, balls.reduce((sum, b) => sum + (b.dying ? 0 : levelSize(b) ** 2), 0) + queue.length + coming);
+    let n = Math.max(1, balls.filter((b) => !b.dying).length + queue.length + coming);
     let width = W.R - W.L;
     if (view === 'split') { // size for the fullest pit
       const per = new Map([['', queue.length + coming]]);
-      for (const b of balls) if (!b.dying) per.set(b.o, (per.get(b.o) || 0) + levelSize(b) ** 2);
+      for (const b of balls) if (!b.dying) per.set(b.o, (per.get(b.o) || 0) + 1);
       n = Math.max(1, ...per.values());
       width /= zones.size || 1;
     }
@@ -432,6 +427,23 @@
         const f = clamp(30000 / r, 600, 1500) * (0.95 + Math.random() * 0.1);
         blip(a, 'sine', f, f * 0.72, 0.05, 0.16);
       },
+      // three rising notes for a level up
+      fanfare() {
+        [523, 659, 784].forEach((f, i) => setTimeout(() => {
+          const a = ready();
+          if (a) blip(a, 'triangle', f, f * 0.995, i === 2 ? 0.45 : 0.2, 0.2);
+        }, 250 + i * 110));
+      },
+      // a low thud and a little crackle for a ball burning up
+      burn() {
+        const a = ready();
+        if (!a) return;
+        blip(a, 'sine', 150, 42, 0.3, 0.5);
+        for (let i = 0; i < 7; i++) setTimeout(() => {
+          const f = 1500 + Math.random() * 1800;
+          blip(ready() || a, 'triangle', f, f * 0.4, 0.02, 0.07);
+        }, 40 + Math.random() * 320);
+      },
       click() {
         const a = ready();
         if (a) blip(a, 'triangle', 1100, 700, 0.05, 0.12);
@@ -540,7 +552,20 @@
   function land(b) {
     b.fresh = false;
     if (b.boost) burst(b);
+    if (b.slam) { b.slam = false; slam(b); }
     if (b.sp > 160) impacts.push({ x: b.x, y: b.y, sp: b.sp, src: b });
+  }
+
+  // the ball that levels a habit up lands hard: the screen shakes, the pit jumps, the phone thuds
+  function slam(b) {
+    shake();
+    impacts.push({ x: b.x, y: b.y, sp: 1600, src: b });
+    window.Capacitor?.Plugins?.BallpitSound?.thud?.()?.catch(() => {});
+  }
+  function shake() {
+    if (calm()) return;
+    const at = ['0 0', '-9px 5px', '8px -4px', '-5px 3px', '3px -2px', '0 0'];
+    for (const el of [canvas, side]) el.animate(at.map((translate) => ({ translate })), { duration: 340 });
   }
 
   // a landing ball nudges its neighbours, so the pit hops a little
@@ -637,9 +662,10 @@
     }
     const z = zones.get('') || W;
     x = clamp(x, z.L + r, z.R - r);
-    if (q.first) { x = (z.L + z.R) / 2; y = W.top + r * (W.desktop ? -3 : 2.5); vx = 0; vy = 0; }
+    const big = q.first || q.slam; // dropped in from the top, oversized
+    if (big) { x = (z.L + z.R) / 2; y = W.top + r * (W.desktop ? -3 : 2.5); vx = 0; vy = 0; }
     const b = makeBall(q.h, q.d, q.s, x, y, vx, vy);
-    if (q.first && !calm()) b.boost = 1.4;
+    if (big && !calm()) { b.boost = 1.4; b.slam = !!q.slam; }
     balls.push(b);
     effects.push({ x, y, c: b.c, t: 0, r0: r });
     if (row) {
@@ -657,6 +683,38 @@
     }
     const qi = queue.findIndex((q) => q.h === h && q.d === d);
     if (qi >= 0) queue.splice(qi, 1);
+  }
+
+  // a day taken back, or a slip: the ball crumbles to red ash and the screen flashes red, once
+  const ASH = ['#FF6B5E', '#E5484D', '#B3261E', '#7A1F18', '#6B6662'];
+  const flash = document.body.appendChild(document.createElement('div'));
+  flash.id = 'flash';
+  function burn(h, d) {
+    const b = balls.find((x) => x.h === h && x.d === d && !x.dying);
+    removeBall(h, d);
+    sfx.burn();
+    if (calm()) return; // no flying bits or flashing for those who ask for less motion
+    flash.animate([{ opacity: 0 }, { opacity: 1, offset: 0.2 }, { opacity: 0 }], { duration: 550, easing: 'ease-out' });
+    if (!b) return;
+    balls.splice(balls.indexOf(b), 1); // the ash takes its place
+    if (held === b) held = null;
+    effects.push({ soot: true, life: 4, t: 0, x: b.x, y: b.y, r0: b.r });
+    for (let i = 0; i < 10; i++) {
+      effects.push({
+        smoke: true, life: 1.2 + Math.random() * 0.9, t: -Math.random() * 0.2,
+        x: b.x + (Math.random() - 0.5) * b.r, y: b.y + (Math.random() - 0.5) * b.r,
+        vx: (Math.random() - 0.5) * 30, vy: -35 - Math.random() * 55, r0: b.r * (0.18 + Math.random() * 0.2),
+      });
+    }
+    for (let i = 0; i < 90; i++) {
+      const a = Math.random() * Math.PI * 2, far = Math.sqrt(Math.random()) * b.r;
+      effects.push({
+        ash: true, life: 0.7 + Math.random() * 0.8, t: -Math.random() * 0.12,
+        x: b.x + Math.cos(a) * far, y: b.y + Math.sin(a) * far,
+        vx: Math.cos(a) * 60 + (Math.random() - 0.5) * 80, vy: Math.sin(a) * 60 - 60 - Math.random() * 110,
+        dot: 1.5 + Math.random() * b.r * 0.09, c: ASH[i % ASH.length],
+      });
+    }
   }
 
   // fill the pit with the shown period: known balls go back where they were, the rest drop in
@@ -807,7 +865,7 @@
     while (acc >= H && n < 40) { step(); acc -= H; n++; }
     if (n >= 40) acc = 0;
 
-    for (const e of effects) e.t += dt / 0.6;
+    for (const e of effects) e.t += dt / (e.life || 0.6);
     for (let i = effects.length - 1; i >= 0; i--) if (effects[i].t >= 1) effects.splice(i, 1);
 
     draw();
@@ -838,6 +896,31 @@
     const seen = (b, r) => b.y > W.top - r * 3 && b.y < innerHeight + r * 3;
 
     for (const e of effects) {
+      if (e.soot) { // a mark where the ball was, slowly gone
+        const g = ctx.createRadialGradient(e.x, e.y, 0, e.x, e.y, e.r0 * 1.25);
+        g.addColorStop(0, 'rgba(110,78,70,.75)');
+        g.addColorStop(0.65, 'rgba(110,78,70,.45)');
+        g.addColorStop(1, 'rgba(110,78,70,0)');
+        ctx.globalAlpha = 1 - Math.max(0, e.t) ** 2;
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(e.x, e.y, e.r0 * 1.25, 0, Math.PI * 2); ctx.fill();
+        continue;
+      }
+      if (e.smoke) {
+        if (e.t < 0) continue;
+        const s = e.t * e.life;
+        ctx.globalAlpha = 0.28 * (1 - e.t);
+        ctx.fillStyle = '#8f8a86';
+        ctx.beginPath(); ctx.arc(e.x + e.vx * s, e.y + e.vy * s, e.r0 * (1 + e.t * 2), 0, Math.PI * 2); ctx.fill();
+        continue;
+      }
+      if (e.ash) { // still where the ball was until its moment comes, then up, and down again
+        const s = Math.max(0, e.t) * e.life, size = e.dot * (1 - Math.max(0, e.t) * 0.7);
+        ctx.globalAlpha = 1 - Math.max(0, e.t) ** 2;
+        ctx.fillStyle = e.c;
+        ctx.fillRect(e.x + e.vx * s - size, e.y + e.vy * s + 170 * s * s - size, size * 2, size * 2);
+        continue;
+      }
       if (e.t < 0) continue;
       const k = 1 - Math.pow(1 - e.t, 3);
       if (e.dot) {
@@ -859,10 +942,9 @@
       const r = radius(b);
       if (r < 0.3 || !seen(b, r)) continue;
       ctx.globalAlpha = b.dying ? 1 - b.die * 0.6 : 1;
-      // a plain ball is its colour inside a border. Each level adds both again around it
-      const plain = r / levelSize(b);
-      for (let i = bandsOf(b); i >= 0; i--) { // outermost first, each covering the middle of the last
-        const edge = plain * (1 + BAND * i);
+      // a plain ball is its colour inside a border. Each level adds both again, further in
+      for (let i = 0; i <= bandsOf(b); i++) {
+        const edge = r * (1 - 0.22 * i);
         ctx.fillStyle = borderOf(b.c);
         ctx.beginPath();
         ctx.arc(b.x, b.y, edge, 0, Math.PI * 2);
@@ -874,7 +956,7 @@
         }
         ctx.fillStyle = b.c;
         ctx.beginPath();
-        ctx.arc(b.x, b.y, edge - plain * 0.14, 0, Math.PI * 2);
+        ctx.arc(b.x, b.y, edge - r * (i ? 0.11 : 0.14), 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -1129,7 +1211,7 @@
       r.txt.textContent = text;
       r.txt.classList.toggle('streak', /^[1-9]/.test(text)); // not "slipped" or "0 days clean"
       const lv = pr ? pr.level : -1;
-      if (r.level !== null && lv > r.level) levelUp(r);
+      if (r.level !== null && lv > r.level) levelUp(r, h.id);
       r.level = lv;
     }
     for (const [id, r] of rows) {
@@ -1274,12 +1356,15 @@
     }, { passive: false });
   }
 
-  function levelUp(r) {
+  function levelUp(r, id) {
+    const coming = queue.find((q) => q.h === id);
+    if (coming) coming.slam = true; else shake();
+    sfx.fanfare();
     r.el.classList.remove('lvlup');
     void r.el.offsetWidth;
     r.el.classList.add('lvlup');
     setTimeout(() => r.el.classList.remove('lvlup'), 1000);
-    wave();
+    if (!coming) wave(); // otherwise its landing throws the pit about
   }
 
   // clicking a habit in the list edits the day the list is showing
@@ -1299,12 +1384,13 @@
     const t = dayKey();
     show(t);
     if (h.type === 'keep') {
-      if (h.done[t]) { delete h.done[t]; removeBall(h.id, t); }
+      if (h.done[t]) { delete h.done[t]; burn(h.id, t); }
       else { h.done[t] = true; enqueue(h.id, t, 120); cheer(t); }
       mark(h, 'done', t);
     } else {
       if (h.slips[t]) delete h.slips[t];
       else {
+        burn(h.id, t);
         h.slips[t] = true;
         if (h.done[t]) { delete h.done[t]; mark(h, 'done', t); }
       }
@@ -1623,7 +1709,7 @@
     if (d === t) return toggleToday(h);
     show(d);
     if (typeOn(h, d) === 'keep') {
-      if (h.done[d]) { delete h.done[d]; removeBall(h.id, d); }
+      if (h.done[d]) { delete h.done[d]; burn(h.id, d); }
       else { h.done[d] = true; sfx.pop(); if (!hasBall(h.id, d)) enqueue(h.id, d, 0); }
       mark(h, 'done', d);
       if (d < h.created) h.created = d;
@@ -1639,7 +1725,7 @@
     } else {
       h.slips[d] = true;
       mark(h, 'slips', d);
-      removeBall(h.id, d);
+      burn(h.id, d);
     }
     syncRows();
     refreshCal();
@@ -1989,14 +2075,9 @@
   const openOverlay = (el) => { el.hidden = false; requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('open'))); };
   const closeOverlay = (el) => { el.classList.remove('open'); el.hidden = true; };
 
-  // the buttons under the list on a computer move into the settings window on a phone
+  // the buttons live in the settings window, opened by the gear at the top right
   const tools = $('#tools'), settings = $('#settings');
-  const placeTools = () => {
-    if (phone.matches) settings.querySelector('.card').appendChild(tools);
-    else { closeOverlay(settings); side.insertBefore(tools, spanEl); }
-    layout();
-  };
-  phone.addEventListener('change', placeTools);
+  settings.querySelector('.card').appendChild(tools);
   $('#gear').addEventListener('click', () => openOverlay(settings));
   $('#settingsClose').addEventListener('click', () => closeOverlay(settings));
   settings.addEventListener('pointerdown', (e) => { if (e.target === settings) closeOverlay(settings); });
@@ -2099,7 +2180,6 @@
   /* ---------- boot ---------- */
 
   $('#version').textContent = `v${VERSION}`;
-  placeTools();
   showDate();
   recolorOld();
   syncRows();

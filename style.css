@@ -163,6 +163,15 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--muted-hover
 .habit.filled .name span { background-position: 0 0; }
 
 .habit.pop .name { animation: pop .5s var(--ease); }
+/* ticking a habit: a streak of light follows the colour across its name */
+.habit.pop.filled .name span {
+  background-image: linear-gradient(105deg, transparent 42%, rgba(255, 255, 255, .85) 50%, transparent 58%), linear-gradient(90deg, var(--c) 0 50%, var(--rest) 50% 100%);
+  background-size: 300% 100%, 200.5% 100%;
+  background-position: -60% 0, 0 0;
+  animation: sheen .8s .25s ease-out both;
+}
+@keyframes sheen { from { background-position: 100% 0, 0 0; } to { background-position: -60% 0, 0 0; } }
+@media (prefers-reduced-motion: reduce) { .habit.pop.filled .name span { animation: none; } }
 @keyframes pop {
   30% { transform: scale(1.04); }
   100% { transform: scale(1); }
@@ -621,7 +630,11 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--muted-hover
 
 /* ---------- phone only: settings, tutorial ---------- */
 
-#gear, #away, #helpBtn { display: none; }
+#away { display: none; }
+#gear { position: fixed; top: calc(14px + env(safe-area-inset-top, 0px)); right: 18px; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; color: var(--soft); transition: color .2s ease, transform .45s var(--ease); }
+#gear:hover { color: var(--ink); transform: rotate(45deg); }
+#gear:active { transform: rotate(45deg) scale(.92); }
+#flash { position: fixed; inset: 0; z-index: 50; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, rgba(229, 72, 77, .18) 35%, rgba(229, 72, 77, .6)); }
 
 #settings .card { width: 340px; padding: 22px 22px 14px; }
 #settings #tools { flex-direction: column; align-items: stretch; gap: 0; margin: 0; padding: 0; }
@@ -716,10 +729,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--muted-hover
   #brand, #day .arrow { display: none; }
   #day { margin: 0 0 18px; min-height: 36px; }
   #date { min-width: 0; text-align: left; font-size: 13px; }
-  #gear { display: grid; place-items: center; width: 40px; height: 40px; margin: -2px -10px -2px auto; border-radius: 50%; color: var(--soft); transition: color .2s ease, transform .45s var(--ease); }
-  #gear:active { color: var(--ink); transform: rotate(45deg) scale(.92); }
+  #gear { position: static; margin: -2px -10px -2px auto; }
   #away:not([hidden]) { display: block; align-self: flex-start; margin-bottom: 16px; padding: 9px 14px; border-radius: 999px; font-size: 13px; background: var(--chip); }
-  #helpBtn { display: block; }
   #list { gap: 16px; overscroll-behavior: contain; }
   #side > :not(#list) { flex: none; }
   .name span, #inp { font-size: 26px; }

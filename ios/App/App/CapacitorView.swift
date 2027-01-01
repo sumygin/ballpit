@@ -21,7 +21,10 @@ class BallpitViewController: CAPBridgeViewController {
 class BallpitSoundPlugin: CAPPlugin, CAPBridgedPlugin {
     let identifier = "BallpitSoundPlugin"
     let jsName = "BallpitSound"
-    let pluginMethods: [CAPPluginMethod] = [CAPPluginMethod(name: "play", returnType: CAPPluginReturnPromise)!]
+    let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "play", returnType: CAPPluginReturnPromise)!,
+        CAPPluginMethod(name: "thud", returnType: CAPPluginReturnPromise)!,
+    ]
 
     private let engine = AVAudioEngine()
     private let format = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1)!
@@ -42,6 +45,14 @@ class BallpitSoundPlugin: CAPPlugin, CAPBridgedPlugin {
             }
         }
         try engine.start()
+    }
+
+    // a heavy tap from the phone, for a level up
+    @objc func thud(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+            call.resolve()
+        }
     }
 
     // one blip, the same shape as blip() in app.js: a falling tone with a fast attack and fade
