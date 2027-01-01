@@ -270,8 +270,8 @@
   let held = null;            // the ball picked up by a finger or the mouse
 
   // a higher level makes a bigger ball: level 1 and habits without levels are normal size,
-  // each level above adds a band round the outside, up to level 4, so the ball grows with it
-  const BAND = 0.3; // how wide a band is, in plain ball radii
+  // each level above adds a ring and a border round the outside, up to level 4, so the ball grows with it
+  const BAND = 0.3; // how wide the two are together, in plain ball radii
   const bandsOf = (b) => clamp(levelOf(b) - 1, 0, 3);
   const levelSize = (b) => 1 + BAND * bandsOf(b);
 
@@ -801,12 +801,11 @@
 
   const ghostEdge = 'rgba(0,0,0,.18)';
 
-  // the border round each ball, then one band per level: its own colour, darker further out
-  const DARK = [0.76, 0.58, 0.43, 0.3];
+  // the border round a ball, and round each band added by a level: its own colour, a bit darker
   const borders = new Map();
-  function borderOf(color, i) {
-    let c = borders.get(color + i);
-    if (!c) borders.set(color + i, (c = `rgb(${hexToRgb(color).map((v) => Math.round(v * DARK[i]))})`));
+  function borderOf(color) {
+    let c = borders.get(color);
+    if (!c) borders.set(color, (c = `rgb(${hexToRgb(color).map((v) => Math.round(v * 0.76))})`));
     return c;
   }
 
@@ -845,22 +844,24 @@
       const r = radius(b);
       if (r < 0.3 || !seen(b, r)) continue;
       ctx.globalAlpha = b.dying ? 1 - b.die * 0.6 : 1;
-      const bands = bandsOf(b), plain = r / levelSize(b);
-      for (let i = bands; i >= 0; i--) { // outermost first, each covering the middle of the last
-        ctx.fillStyle = borderOf(b.c, i);
+      // a plain ball is its colour inside a border. Each level adds both again around it
+      const plain = r / levelSize(b);
+      for (let i = bandsOf(b); i >= 0; i--) { // outermost first, each covering the middle of the last
+        const edge = plain * (1 + BAND * i);
+        ctx.fillStyle = borderOf(b.c);
         ctx.beginPath();
-        ctx.arc(b.x, b.y, plain * (1 + BAND * i), 0, Math.PI * 2);
+        ctx.arc(b.x, b.y, edge, 0, Math.PI * 2);
+        ctx.fill();
+        if (b.c === GHOST) {
+          ctx.strokeStyle = ghostEdge;
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+        ctx.fillStyle = b.c;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, edge - plain * 0.14, 0, Math.PI * 2);
         ctx.fill();
       }
-      if (b.c === GHOST) {
-        ctx.strokeStyle = ghostEdge;
-        ctx.lineWidth = 1;
-        ctx.stroke();
-      }
-      ctx.fillStyle = b.c;
-      ctx.beginPath();
-      ctx.arc(b.x, b.y, plain * 0.86, 0, Math.PI * 2);
-      ctx.fill();
     }
     ctx.restore();
   }
