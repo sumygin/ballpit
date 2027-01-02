@@ -1290,7 +1290,7 @@
     refreshProgress();
     for (const h of state.habits) {
       let r = rows.get(h.id);
-      if (!r) { r = makeRow(h); rows.set(h.id, r); list.appendChild(r.el); }
+      if (!r) { r = makeRow(h); rows.set(h.id, r); list.insertBefore(r.el, $('#ideas')); } // above new habit, which ends the list
       r.type.textContent = typeOn(h, t);
       const filled = typeOn(h, t) === 'keep' ? !!h.done[t] : t >= h.created && !h.slips[t];
       r.el.classList.toggle('filled', filled);
@@ -1985,6 +1985,7 @@
   function openForm() {
     addBtn.hidden = true; form.hidden = false;
     inp.value = ''; freq.value = 7; inp.focus();
+    form.scrollIntoView({ block: 'nearest' }); // it sits at the end of the list
   }
   function closeForm() {
     form.hidden = true; addBtn.hidden = false;
@@ -2188,7 +2189,7 @@
   /* ---------- phones: swipe the list to change day ---------- */
 
   const phone = matchMedia('(max-width: 719px)');
-  const slid = [list, $('#ideas')];
+  const slid = [list];
   const slide = (frames, ms) => { if (!calm()) for (const el of slid) el.animate(frames, { duration: ms, easing: 'cubic-bezier(.2, .8, .3, 1)' }); };
   const drift = (px) => { for (const el of slid) el.style.translate = px ? `${px}px 0` : ''; };
   let swipe = null, swallow = false;
