@@ -122,6 +122,30 @@
 :root[data-style="clay"] :is(.meta .streak, .habit .lvtag) { color: var(--ink); background: color-mix(in srgb, var(--c) 40%, var(--card)); }
 :root[data-style="clay"] #looks button[aria-checked="true"] { box-shadow: var(--puff), 0 0 0 2px var(--ink); }
 
+/* ---------- the level-up and day-complete banners ---------- */
+
+:root[data-style="pixel"] #banner b { font-weight: 700; color: #ffd23f; text-shadow: 4px 0 #1c1c1e, -4px 0 #1c1c1e, 0 4px #1c1c1e, 0 -4px #1c1c1e, 8px 8px 0 var(--c); }
+:root[data-style="pixel"] #banner small { border-radius: 0; color: #fff; background: var(--c); box-shadow: 4px 4px 0 #1c1c1e; text-shadow: 2px 2px 0 rgba(0, 0, 0, .5); }
+
+:root[data-style="sticker"] #banner b { color: #F6BE2C; letter-spacing: 0; -webkit-text-stroke: 8px #1c1c1e; paint-order: stroke fill; text-shadow: none; filter: drop-shadow(5px 5px 0 var(--c)); }
+:root[data-style="sticker"] #banner small { color: #1c1c1e; background: var(--c); border: 2px solid #1c1c1e; box-shadow: 3px 3px 0 #1c1c1e; }
+
+:root[data-style="gumball"] #banner b { font-weight: 700; letter-spacing: 0; text-shadow: 0 5px 0 color-mix(in srgb, var(--c) 55%, #000), 0 12px 18px rgba(0, 0, 0, .3); }
+:root[data-style="gumball"] #banner small { color: #1c1c1e; background: linear-gradient(#ffffff66, #ffffff00 55%), var(--c); box-shadow: 0 4px 0 color-mix(in srgb, var(--c) 55%, #000); }
+
+:root[data-style="flat"] #banner { gap: 0; }
+:root[data-style="flat"] #banner b { font-weight: 900; text-transform: uppercase; letter-spacing: -.045em; color: var(--bg); background: var(--ink); text-shadow: none; padding: 6px 10px; }
+:root[data-style="flat"] #banner small { border-radius: 0; color: #1c1c1e; background: var(--c); box-shadow: none; }
+
+:root[data-style="crayon"] #banner b { font-size: 1.15em; font-weight: 700; letter-spacing: 0; color: var(--ink); background: var(--bg); text-shadow: 3px 3px 0 var(--c); padding: 4px 14px; border: 3px solid var(--c); border-radius: 255px 18px 225px 18px / 18px 225px 18px 255px; }
+:root[data-style="crayon"] #banner small { color: var(--ink); background: var(--bg); box-shadow: none; border: 2px solid var(--c); border-radius: 255px 12px 225px 12px / 12px 225px 12px 255px; }
+
+:root[data-style="riso"] #banner b { font-size: .62em; letter-spacing: -.01em; text-shadow: 5px 4px 0 color-mix(in srgb, var(--c) 40%, transparent), -3px -2px 0 #F6BE2C; }
+:root[data-style="riso"] #banner small { border-radius: 3px; color: #1c1c1e; background: var(--c); box-shadow: 4px 3px 0 #F6BE2C; }
+
+:root[data-style="clay"] #banner b { font-weight: 900; letter-spacing: 0; text-shadow: 0 -2px 0 rgba(255, 255, 255, .45), 0 3px 0 color-mix(in srgb, var(--c) 70%, #000), 0 10px 14px rgba(0, 0, 0, .35); }
+:root[data-style="clay"] #banner small { color: var(--ink); background: color-mix(in srgb, var(--c) 40%, var(--card)); box-shadow: var(--puff); }
+
 /* dark: light and dark by hand works by switching these rules on and off, so keep them in this form */
 @media (prefers-color-scheme: dark) {
   :root[data-style="sticker"] { --drop: #000; --edge: #000; }

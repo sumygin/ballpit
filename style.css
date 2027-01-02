@@ -646,6 +646,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--muted-hover
   transition: left .38s var(--ease), top .38s var(--ease), width .38s var(--ease), height .38s var(--ease);
 }
 #tour { position: fixed; z-index: 9; left: 0; top: 0; width: 280px; max-width: calc(100% - 28px); padding: 18px 20px 14px; transform: none; transition: translate .38s var(--ease); }
+#ring.over { z-index: 11; }
+#tour.over { z-index: 12; }
 #ring[hidden], #tour[hidden] { display: none; }
 #tourTitle { font-size: 20px; font-weight: 650; letter-spacing: -.025em; }
 #tourText { font-size: 14px; line-height: 1.45; color: var(--soft); min-height: 2.9em; margin-top: 4px; }
@@ -689,13 +691,15 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--muted-hover
 
 /* the level-up banner */
 #banner {
-  position: fixed; left: 0; right: 0; top: 36%; z-index: 55;
+  position: fixed; left: 0; right: 0; z-index: 55; translate: 0 -50%;
   display: flex; flex-direction: column; align-items: center; gap: 6px;
   pointer-events: none; opacity: 0;
-  font-size: min(15vw, 84px); font-weight: 700; line-height: 1; color: #ffd23f;
-  text-shadow: 4px 0 #1c1c1e, -4px 0 #1c1c1e, 0 4px #1c1c1e, 0 -4px #1c1c1e, 8px 8px 0 var(--c);
+  font-size: min(15vw, 84px); line-height: 1;
 }
-#banner small { font-size: .34em; color: #fff; padding: 4px 12px; background: var(--c); box-shadow: 4px 4px 0 #1c1c1e; text-shadow: 2px 2px 0 rgba(0, 0, 0, .5); }
+/* every theme colours these two its own way, in themes.css */
+#banner b { font-weight: 800; letter-spacing: -.03em; color: var(--c); text-shadow: 0 2px 0 var(--bg), 0 8px 28px rgba(0, 0, 0, .35); }
+#banner small { font-size: .3em; font-weight: 600; padding: 7px 16px; border-radius: 999px; background: var(--card); box-shadow: 0 6px 20px rgba(0, 0, 0, .25); }
+#banner.day { font-size: min(11vw, 72px); white-space: nowrap; }
 @media (min-width: 720px) { #banner { left: var(--sw); } }
 #glow { position: fixed; inset: 0; z-index: 50; pointer-events: none; opacity: 0; box-shadow: inset 0 0 0 10px var(--c), inset 0 0 90px 20px var(--c); }
 

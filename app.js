@@ -1464,6 +1464,23 @@
   const glow = document.body.appendChild(document.createElement('div'));
   glow.id = 'glow';
 
+  let bannerFree = 0; // when a level-up banner will be out of the way
+  const POP = [
+    { opacity: 0, scale: 2.4 }, { opacity: 1, scale: 1, offset: 0.12 }, { scale: 1.12, offset: 0.18 },
+    { scale: 1, offset: 0.24 }, { opacity: 1, scale: 1, offset: 0.85 }, { opacity: 0, scale: 0.9 },
+  ];
+  function announce(title, sub, color, kind = '') {
+    const big = document.createElement('b'), small = document.createElement('small');
+    big.textContent = title;
+    small.textContent = sub;
+    banner.className = kind;
+    banner.style.top = `${(Math.max(W.top, $('#span').getBoundingClientRect().bottom) + W.floor) / 2}px`; // the middle of the pit
+    banner.replaceChildren(big, ...(sub ? [small] : []));
+    banner.style.setProperty('--c', color);
+    glow.style.setProperty('--c', color);
+    banner.animate(POP, 2100);
+  }
+
   // the biggest moment in the game: a banner, the screen lit in the habit's colour, a fountain of pixels
   // and the whole pit thrown in the air, just after the new ball has landed
   function levelUp(r, id) {
@@ -1472,19 +1489,12 @@
     r.el.classList.add('lvlup');
     setTimeout(() => r.el.classList.remove('lvlup'), 1000);
     const h = habitById(id), level = r.level === null ? 0 : progCache.get(id)?.level;
+    bannerFree = performance.now() + 750 + 2100;
     setTimeout(() => {
       if (!h) return;
       sfx.levelUp();
       haptic(FEEL.levelUp);
-      const name = document.createElement('small');
-      name.textContent = level === undefined ? h.name : `${h.name} · lv ${level + 1}`;
-      banner.replaceChildren('LEVEL UP!', name);
-      banner.style.setProperty('--c', h.color);
-      glow.style.setProperty('--c', h.color);
-      banner.animate([
-        { opacity: 0, scale: 2.4 }, { opacity: 1, scale: 1, offset: 0.12 }, { scale: 1.12, offset: 0.18 },
-        { scale: 1, offset: 0.24 }, { opacity: 1, scale: 1, offset: 0.85 }, { opacity: 0, scale: 0.9 },
-      ], 2100);
+      announce('LEVEL UP!', level === undefined ? h.name : `${h.name} · lv ${level + 1}`, h.color);
       if (calm()) return;
       glow.animate([{ opacity: 0 }, { opacity: 0.75 }, { opacity: 0.1 }, { opacity: 0.55 }, { opacity: 0 }], 900);
       shake(2);
@@ -1516,7 +1526,7 @@
         enqueue(h.id, t, 120);
         const coming = queue.find((q) => q.h === h.id && q.d === t);
         if (coming) coming.won = true;
-        cheer(t);
+        cheer(h, t);
       }
       mark(h, 'done', t);
     } else {
@@ -1534,20 +1544,38 @@
     touch();
   }
 
+  // still to do today: an unticked habit (unless its week is already won), or a slipped quit one
+  function due(h, t) {
+    if (typeOn(h, t) === 'quit') return !!h.slips[t];
+    if (h.done[t]) return false;
+    const per = perOf(h, t);
+    if (per === 7) return true;
+    let n = 0;
+    for (let d = monday(t); d < t; d = shift(d, 1)) if (h.done[d]) n++;
+    return n < per;
+  }
+
   // the pop climbs with each habit ticked today; the last one sets the whole pit hopping, once a day
   let cheered = '';
-  function cheer(t) {
+  function cheer(last, t) {
     const keep = state.habits.filter((h) => typeOn(h, t) === 'keep');
     const ticked = keep.filter((h) => h.done[t]).length;
     sfx.pop(ticked - 1);
     haptic(FEEL.done);
-    if (keep.length < 2 || ticked < keep.length || cheered === t) return;
-    cheered = t;
-    setTimeout(() => {
-      if (!calm()) wave();
+    if (cheered === t || state.habits.some((h) => due(h, t))) return;
+    const finish = () => {
+      if (state.habits.some((h) => due(h, t)) || cheered === t) return; // unticked again while waiting
+      const wait = bannerFree - performance.now(); // a level-up goes first
+      if (wait > 0) return void setTimeout(finish, wait);
+      cheered = t;
+      announce('DAY COMPLETE!', '', colorOf(last), 'day');
       haptic(FEEL.finish);
       [2, 4, 6].forEach((step, i) => setTimeout(() => sfx.pop(step), i * 90));
-    }, 700); // after the last ball has dropped in
+      if (calm()) return;
+      glow.animate([{ opacity: 0 }, { opacity: 0.6 }, { opacity: 0 }], 900);
+      wave();
+    };
+    setTimeout(finish, 700); // after the last ball has dropped in
   }
 
   function addHabit(name, type, per = 7) {
@@ -2243,7 +2271,7 @@
   tools.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && b !== soundBtn && b.id !== 'themeBtn') closeOverlay(settings); });
   addEventListener('keydown', (e) => { if (e.key === 'Escape') closeOverlay(settings); });
 
-  // four things to do on the real screen. The rest dims, a ring marks the spot, and each step moves on by itself
+  // six things to do on the real screen. The rest dims, a ring marks the spot, and each step moves on by itself
   // once it is done. What you add and tick here is real
   const tour = $('#tour'), ring = $('#ring'), dots = [...tour.querySelectorAll('.dots i')];
   const keeps = () => state.habits.filter((h) => h.type === 'keep');
@@ -2252,6 +2280,8 @@
     { title: 'Add a habit', text: () => 'Something you want to do. Tap a suggestion or make your own.', at: () => [$('#ideas'), $('#add')], done: () => keeps().length > 0 },
     { title: 'Tick it off', text: () => 'Tap your habit and its ball drops into the pit.', at: () => [list], done: () => { const n = ticks(); base = Math.min(base, n); return n > base; } },
     { title: 'Look back', text: () => (phone.matches ? 'Swipe your list to the right to see yesterday.' : 'Press the left arrow to see yesterday.'), at: () => (phone.matches ? [$('#day'), list] : [$('#day')]), done: () => !!viewDay },
+    { title: 'See your year', text: () => 'Tap the little grid next to a habit to open its calendar.', at: () => [list.querySelector('.calbtn')], done: () => !cal.hidden },
+    { title: 'Level up', text: () => 'Add levels to make a habit harder as you keep it up. Each one puts a ring on its balls. Close when done.', at: () => [$('#cal .prog')], done: () => cal.hidden, over: true },
     { title: 'Make it yours', text: () => 'Open the gear for themes, sound and more.', at: () => [$('#gear')], done: () => !settings.hidden },
   ];
   let page = 0, base = 0, frames = 0, wait = 0, toured = null;
@@ -2284,6 +2314,9 @@
     base = ticks();
     wait = 0;
     const l = LESSONS[page];
+    tour.classList.toggle('over', !!l.over); // this one is about a window, so it sits on top of it
+    ring.classList.toggle('over', !!l.over);
+    if (l.over) l.at()[0].scrollIntoView({ block: 'center' }); // it can be below the fold of the card
     $('#tourTitle').textContent = l.title;
     dots.forEach((d, j) => d.classList.toggle('on', j === page));
   }
