@@ -1131,6 +1131,8 @@
       const w = week(d);
       if (w.weekly !== weekly) { weekly = w.weekly; run = 0; } // days and weeks don't add up
       const ok = succeeded(h, d);
+      // a quit day has its ball from the start, so it wears the level now, before the day counts
+      if (d === dayKey() && d >= h.created && typeOn(h, d) === 'quit' && !h.slips[d]) dayLevel[d] = level + 1;
       if (weekly) {
         if (ok) dayLevel[d] = level + 1;
         if (w.won) { run++; if (run >= nw && level < last) { level++; run = 0; } }
