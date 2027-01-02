@@ -708,4 +708,4 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--muted-hover
 #looks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 4px 0 14px; }
 #looks button { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border-radius: 12px; background: var(--chip); font-size: 14px; text-align: left; }
 #looks button[aria-checked="true"] { box-shadow: inset 0 0 0 2px var(--ink); }
-#gear .g-px { display: none; }
+#gear :is(.g-px, .g-cr) { display: none; }

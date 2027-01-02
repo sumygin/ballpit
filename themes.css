@@ -122,6 +122,21 @@
 :root[data-style="clay"] :is(.meta .streak, .habit .lvtag) { color: var(--ink); background: color-mix(in srgb, var(--c) 40%, var(--card)); }
 :root[data-style="clay"] #looks button[aria-checked="true"] { box-shadow: var(--puff), 0 0 0 2px var(--ink); }
 
+/* ---------- the settings gear: pixel and crayon have their own drawing, the rest restyle the original ---------- */
+
+:root[data-style="sticker"] #gear .g-og { width: 24px; height: 24px; color: #1c1c1e; fill: #F6BE2C; stroke-width: 2.2; filter: drop-shadow(2px 2px 0 var(--drop)); }
+:root[data-style="sticker"] #gear .g-og circle { fill: #fff; }
+:root[data-style="gumball"] #gear .g-og { width: 25px; height: 25px; fill: url(#gearShine); stroke: none; filter: drop-shadow(0 2px 0 rgba(0, 0, 0, .25)); }
+:root[data-style="gumball"] #gear .g-og circle { fill: var(--bg); }
+:root[data-style="flat"] #gear { color: var(--ink); }
+:root[data-style="flat"] #gear .g-og { width: 24px; height: 24px; fill: currentColor; stroke: none; }
+:root[data-style="flat"] #gear .g-og circle { fill: var(--bg); r: 3.8px; }
+:root[data-style="crayon"] #gear .g-og { display: none; }
+:root[data-style="crayon"] #gear .g-cr { display: block; color: #F25F5C; stroke-width: 2.2; }
+:root[data-style="riso"] #gear .g-og { width: 23px; height: 23px; color: var(--ink); filter: drop-shadow(2.5px 2px 0 #F6BE2C); }
+:root[data-style="clay"] #gear .g-og { width: 25px; height: 25px; fill: color-mix(in srgb, #4A90E2 75%, var(--card)); stroke: none; filter: drop-shadow(0 3px 3px rgba(0, 0, 0, .25)); }
+:root[data-style="clay"] #gear .g-og circle { fill: var(--bg); }
+
 /* ---------- the level-up and day-complete banners ---------- */
 
 :root[data-style="pixel"] #banner b { font-weight: 700; color: #ffd23f; text-shadow: 4px 0 #1c1c1e, -4px 0 #1c1c1e, 0 4px #1c1c1e, 0 -4px #1c1c1e, 8px 8px 0 var(--c); }
