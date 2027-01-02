@@ -4,8 +4,8 @@ window.Looks = (() => {
   const LIST = [['og', 'classic'], ['pixel', 'pixel'], ['sticker', 'sticker'], ['gumball', 'gumball'],
     ['flat', 'flat'], ['crayon', 'crayon'], ['riso', 'riso'], ['clay', 'clay']];
   const GHOST = '#FFFFFF';
-  // the pixel theme's block, in CSS pixels. Chunkier on the website, where there is more room than in the app
-  const PX = window.Capacitor?.isNativePlatform?.() ? 1.5 : 4;
+  // the pixel theme's block, in CSS pixels. Finer in the app, where the balls are smaller, than on the website
+  const PX = window.Capacitor?.isNativePlatform?.() ? 3 : 4;
   const TAU = Math.PI * 2;
   const root = document.documentElement;
   const listeners = [];
